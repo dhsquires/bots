@@ -427,3 +427,36 @@ describe("the failure mute and a stalled goal", () => {
 		expect(s.calls.some((c) => c.path === "/api/personas/ops/goal/resume")).toBe(true);
 	});
 });
+
+describe("reading a chat", () => {
+	const unread = { id: "01JDZK8Q2N0000000000000001", from: "ops", to: "alex", thread: "01JDZK8Q2N0000000000000001", hop: 1, created: "2026-11-21T18:00:02.000Z", kind: "answer", body: "the report is done", done: false };
+
+	test("a chat in a window without focus, or in a hidden tab, reads nothing; it reads when the owner comes back to it", async () => {
+		const s = await shellPage();
+		s.S.personas = [persona()];
+		s.S.messages = [unread];
+		const reads: string[] = [];
+		s.on("POST", /^\/api\/personas\/[^/]+\/read$/, (c) => { reads.push(c.path); return { ok: true, unread: 0 }; });
+		const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+		let shown: DocumentVisibilityState = "visible";
+		const vis = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => shown);
+		try {
+			await chat("ops", s);
+			await settle(4);
+			expect(reads).toEqual([]);
+			// In front again, but the tab hidden: still nothing.
+			focus.mockReturnValue(true);
+			shown = "hidden";
+			await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+			await settle(4);
+			expect(reads).toEqual([]);
+			shown = "visible";
+			await act(async () => { window.dispatchEvent(new Event("focus")); });
+			await settle(4);
+			expect(reads).toEqual(["/api/personas/ops/read"]);
+		} finally {
+			focus.mockRestore();
+			vis.mockRestore();
+		}
+	});
+});

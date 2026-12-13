@@ -171,13 +171,34 @@ export function ChatMain({ id }: { id: string }) {
 	);
 }
 
+/** Whether the owner can see this page now: its tab shown and its window in front. A chat open in a background tab, a window behind another
+ * or on another computer reads nothing; its messages are read when he comes back to it. */
+const lookingNow = () => document.visibilityState === "visible" && document.hasFocus();
+
+function useLooking(): boolean {
+	const [on, setOn] = useState(lookingNow);
+	useEffect(() => {
+		const check = () => setOn(lookingNow());
+		document.addEventListener("visibilitychange", check);
+		window.addEventListener("focus", check);
+		window.addEventListener("blur", check);
+		return () => {
+			document.removeEventListener("visibilitychange", check);
+			window.removeEventListener("focus", check);
+			window.removeEventListener("blur", check);
+		};
+	}, []);
+	return on;
+}
+
 /**
  * What the open chat does as its data changes: it marks what it shows read; it keeps at its end when it was there as new lines come in (sampled
  * before React draws them); and, once its messages are in, it opens at the message a link named (Home's question rows).
  */
 function useChatScroll(id: string, h: House) {
 	const unread = h.messages.some((m) => m.to === h.owner.id && !m.done && ownerOf(m) === id);
-	useEffect(() => { if (unread) void markPersonaRead(id); }, [id, unread]);
+	const looking = useLooking();
+	useEffect(() => { if (unread && looking) void markPersonaRead(id); }, [id, unread, looking]);
 	// Sampled as it draws, before React changes the page: a draw that grew the chat keeps it at its end only if it was there.
 	const atEnd = useRef(true);
 	atEnd.current = keepBottom();
