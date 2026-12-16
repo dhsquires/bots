@@ -740,3 +740,24 @@ test("Apps: a sign-in finished in the provider's tab drops its link once the app
 	await settle();
 	expect(p.text(), "a reconnect of a ready app keeps its link").toMatch(/Continue to photos\.example to sign in/);
 });
+
+test("Apps: Refresh tools on an MCP server lists its tools again and says what changed; an API app has no such button", async () => {
+	const p = await appsPage({ connections: [app("notes", { type: "mcp" }), app("cal", { type: "api" })] });
+	const refresh = (row: string) => findAll(p.row(row), (n) => n.tag === "button" && pageText(n).trim() === "Refresh tools")[0];
+	expect(refresh("cal")).toBe(undefined);
+	p.on("POST", "/api/connections/notes/refresh", () => ({ ok: true, tools: 3, added: ["create_note", "tag_note"], removed: [] }));
+	await fire(refresh("notes"), "click");
+	await settle();
+	await p.draw();
+	expect(p.calls.some((c) => c.method === "POST" && c.path === "/api/connections/notes/refresh")).toBe(true);
+	expect(p.text()).toMatch(/notes lists 3 tools\. New: create_note, tag_note\./);
+	const { refreshWords } = await import("./actions.ts");
+	expect(refreshWords("notes", { tools: 2, added: [], removed: [], connected: true })).toBe("notes is connected and lists 2 tools.");
+	expect(refreshWords("notes", { tools: 1, added: [], removed: ["a"] })).toBe("notes lists 1 tool. Gone: a.");
+	p.on("POST", "/api/connections/notes/refresh", () => { throw Object.assign(new Error("notes did not connect"), { status: 409 }); });
+	await fire(refresh("notes"), "click");
+	await settle();
+	await p.draw();
+	expect(p.text()).toMatch(/did not connect/);
+	expect(p.text()).not.toMatch(/notes lists 3 tools/);
+});

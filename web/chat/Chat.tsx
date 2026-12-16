@@ -22,7 +22,7 @@ import { useFeedback, useHouse, useOutcomes, usePersonaTx, useSessions, type Hou
 import { live as liveLines, offline, useConnection, useLive, useUi } from "../state/ui.ts";
 import { keepBottom } from "../lib/router.ts";
 import { takeScrollTarget } from "../lib/chat.ts";
-import { ownerOf } from "../lib/status.ts";
+import { ownerOf, type BotState } from "../lib/status.ts";
 import { Time } from "../ui/Time.tsx";
 import { Composer } from "./Composer.tsx";
 import { drawable, Surface } from "../surface/Surface.tsx";
@@ -66,7 +66,7 @@ export function ChatBar({ id }: { id: string }) {
 	return (
 		<div className="bar live">
 			<div className="row">
-				<span className="bar-who"><Avatar id={id} state={p ? faceOf(p, 0) : "failed"} live /></span>
+				<span className="bar-who"><Avatar id={id} state={headFace(p)} /></span>
 				<div className="t">
 					<h1>{who(id)}</h1>
 					<div className="line"><span className={"state" + (st.hot ? " hot" : "")}>{st.text}</span>{p ? <Meter p={p} /> : null}</div>
@@ -170,6 +170,9 @@ export function ChatMain({ id }: { id: string }) {
 		</main>
 	);
 }
+
+/** The bar's figure stands still: working shows as its plain face, since the working pose is made to move (the sidebar's figure and the bar's words say it works). */
+const headFace = (p: PersonaFull | undefined): BotState => { const f = p ? faceOf(p, 0) : "failed"; return f === "working" ? "awake" : f; };
 
 /** Whether the owner can see this page now: its tab shown and its window in front. A chat open in a background tab, a window behind another
  * or on another computer reads nothing; its messages are read when he comes back to it. */
@@ -516,7 +519,7 @@ function Working({ p }: { p: PersonaFull }) {
 		const task = runTask(r);
 		return (
 			<div className="working" aria-live="polite">
-				<Avatar id={id} busy />
+				<span className="spin" aria-hidden="true" />
 				<div>
 					<div className="who"><b>{who(id)}</b>{" is "}<span className="dots">{task ? <>{taskVerb(task)}{task.href ? <a href={task.href}>{taskName(task)}</a> : taskName(task)}</> : workingOn(r)}</span></div>
 					<Steps parts={parts as ToolPart[]} keyBase={"ptx:" + (r ? r.id : id)} />
@@ -530,7 +533,7 @@ function Working({ p }: { p: PersonaFull }) {
 	if (p.pending) {
 		return (
 			<div className="working">
-				<Avatar id={id} />
+				<span className="spin still" aria-hidden="true" />
 				<div className="who">
 					{runsPaused() ? <><b>{who(id)}</b>{" is waiting for the model (" + modelWords(h.status!).title.toLowerCase() + ")."}</> : <><b>{who(id)}</b> is about to start<span className="dots" /></>}
 				</div>

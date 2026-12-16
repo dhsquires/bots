@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { ErrorCode, McpError, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import { defineExtension, type Extension, type JsonObject, type ToolRegistration } from "@earendil-works/pi-durable";
 import { parseBase } from "./connections.ts";
@@ -22,6 +22,8 @@ export const SERVER = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$/;
 export const ENTRY = /^([A-Za-z0-9][A-Za-z0-9_.-]{0,31})(?:\/([A-Za-z0-9*][A-Za-z0-9_.*-]{0,127}))?$/;
 /** Past this many tools a persona gets mcp_search and mcp_call instead of each tool: their schemas would crowd its context. */
 export const MCP_DEFER_OVER = 20;
+/** How long after a server's last `tools/list_changed` notice its tools are listed again. */
+const LIST_CHANGED_MS = 1000;
 export const MCP_SEARCH = "mcp_search";
 export const MCP_CALL = "mcp_call";
 const MAX_RESULT = 16 * 1024;
@@ -280,23 +282,12 @@ export class Mcp {
 						timer = setTimeout(() => ((late = true), reject(new Error(`no answer in ${CONNECT_MS / 1000} s`))), CONNECT_MS);
 					}),
 				]).finally(() => clearTimeout(timer));
-				const listed: { name: string; description?: string; inputSchema: object }[] = [];
-				let cursor: string | undefined;
-				do {
-					const page = await client.listTools(cursor ? { cursor } : undefined, { timeout: CONNECT_MS });
-					listed.push(...(page.tools as typeof listed));
-					cursor = page.nextCursor;
-				} while (cursor && listed.length < 1000);
+				const listed = await this.listed(name, client);
 				if (this.closed) throw new Error("closing");
 				if (this.conns.get(name) !== conn) throw new Error("removed");
 				conn.client = client;
-				for (const t of listed) {
-					let n = toolName(name, t.name);
-					// The two fixed names belong to the deferred tools; a server called mcp must not be able to take them.
-					for (let i = 2; conn.names.has(n) || n === MCP_SEARCH || n === MCP_CALL; i++) n = `${toolName(name, t.name).slice(0, 60)}_${i}`;
-					conn.names.set(n, t.name);
-					conn.tools.push(this.register(name, t.name, n, t.description ?? "", t.inputSchema));
-				}
+				Object.assign(conn, listed);
+				this.watch(name, client);
 				conn.state = "up";
 				conn.error = undefined;
 				this.log(`EVENT mcp ${name} up, ${conn.tools.length} tools`);
@@ -317,6 +308,77 @@ export class Mcp {
 			}
 		})();
 		return conn.connecting;
+	}
+
+	/** Every tool the server lists, through every page (at most 1000), as the model's tools. */
+	private async listed(name: string, client: Client): Promise<Pick<Conn, "tools" | "names">> {
+		const listed: { name: string; description?: string; inputSchema: object }[] = [];
+		let cursor: string | undefined;
+		do {
+			const page = await client.listTools(cursor ? { cursor } : undefined, { timeout: CONNECT_MS });
+			listed.push(...(page.tools as typeof listed));
+			cursor = page.nextCursor;
+		} while (cursor && listed.length < 1000);
+		const names = new Map<string, string>();
+		const tools: ToolRegistration[] = [];
+		for (const t of listed) {
+			let n = toolName(name, t.name);
+			// The two fixed names belong to the deferred tools; a server called mcp must not be able to take them.
+			for (let i = 2; names.has(n) || n === MCP_SEARCH || n === MCP_CALL; i++) n = `${toolName(name, t.name).slice(0, 60)}_${i}`;
+			names.set(n, t.name);
+			tools.push(this.register(name, t.name, n, t.description ?? "", t.inputSchema));
+		}
+		return { tools, names };
+	}
+
+	/** A server that says its tools changed (`notifications/tools/list_changed`) is listed again, a second after the last such notice. */
+	private watch(name: string, client: Client): void {
+		let timer: NodeJS.Timeout | undefined;
+		try {
+			client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
+				clearTimeout(timer);
+				timer = setTimeout(() => {
+					if (!this.closed && this.conns.get(name)?.client === client) void this.refresh(name);
+				}, LIST_CHANGED_MS);
+				timer.unref?.();
+			});
+		} catch {
+			// A client that cannot take the handler is listed again only by Refresh.
+		}
+	}
+
+	/**
+	 * Lists a server's tools again: on its open connection, so calls under way go on, and the tools change in one step; a server that is down
+	 * (or whose listing fails) is connected afresh, without waiting out the minute after a failure. Says what changed, by the server's names, or that it connected.
+	 */
+	async refresh(name: string): Promise<{ ok: true; tools: number; added: string[]; removed: string[]; connected?: true } | { ok: false; error: string }> {
+		if (this.closed || !this.config.servers.has(name)) return { ok: false, error: `no MCP server ${name}` };
+		const before = this.conns.get(name);
+		await before?.connecting;
+		const conn = this.conns.get(name);
+		// What was listed before, when it was up: a server not up then has nothing to compare with, and says it connected instead.
+		const had = conn?.state === "up" ? new Set(conn.names.values()) : undefined;
+		const diff = (c: Conn) => {
+			const now = new Set(c.names.values());
+			if (!had) return { ok: true as const, tools: c.tools.length, added: [], removed: [], connected: true as const };
+			return { ok: true as const, tools: c.tools.length, added: [...now].filter((t) => !had.has(t)).sort(), removed: [...had].filter((t) => !now.has(t)).sort() };
+		};
+		if (conn?.state === "up" && conn.client) {
+			try {
+				const listed = await this.listed(name, conn.client);
+				if (this.conns.get(name) !== conn || conn.state !== "up") return { ok: false, error: `${name} changed while it was listed; try again` };
+				Object.assign(conn, listed);
+				const out = diff(conn);
+				this.log(`EVENT mcp ${name} listed again, ${out.tools} tools${out.added.length ? `, ${out.added.length} new` : ""}${out.removed.length ? `, ${out.removed.length} gone` : ""}`);
+				this.changed();
+				return out;
+			} catch (err) {
+				this.drop(name, conn, err as Error);
+			}
+		} else if (conn) conn.retryAt = 0;
+		await this.ensure([name]);
+		const after = this.conns.get(name);
+		return after?.state === "up" ? diff(after) : { ok: false, error: after?.error ?? `${name} did not connect` };
 	}
 
 	/** The server and its own tool name behind a model's tool name, for the servers that are up. */

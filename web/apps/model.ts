@@ -17,7 +17,7 @@ export type ConnInfo = {
 };
 
 /** What each app's row is doing, kept apart from the DOM and shared by the apps tabs and Setup (web/lib/conn.ts connState). */
-export type ConnUi = { open: boolean; more: boolean; slot: string; confirm: boolean; pending: boolean; msg: string; url: string; assign?: boolean; paste?: boolean };
+export type ConnUi = { open: boolean; more: boolean; slot: string; confirm: boolean; pending: boolean; msg: string; url: string; assign?: boolean; paste?: boolean; /** What the last Refresh tools found, said under the row. */ said?: string };
 
 export const connections = (): Connection[] => (S as unknown as { connections: Connection[] }).connections;
 export const connInfo = (): ConnInfo | null => (S as unknown as { connInfo: ConnInfo | null }).connInfo;

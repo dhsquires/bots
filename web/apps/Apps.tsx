@@ -10,7 +10,7 @@ import { pageInfo, sdkModuleFor } from "../plugins/host.ts";
 import { Row } from "../ui/Card.tsx";
 import { render } from "../ui/rerender.ts";
 import { Time } from "../ui/Time.tsx";
-import { askDelete, changed, connUi, finishPasted, note, removeFromPlugin, saveSecret, setGrant, slotPath, startConnect } from "./actions.ts";
+import { askDelete, changed, connUi, finishPasted, note, refreshTools, removeFromPlugin, saveSecret, setGrant, slotPath, startConnect } from "./actions.ts";
 import {
 	atHome, blankForm, blankOp, buildDefinition, canConnectHere, canSignIn, connectionStatus, connections, connInfo, deleteWords, formSlots, KIND_LABEL,
 	ownedBy, ownerTab, pluginTabs, SLOT_LABEL, storeWords, suggestName, tabHref, VIA_LABEL, type AppForm, type AuthFields, type Connection, type ConnInfo, type Grant, type Op,
@@ -20,7 +20,7 @@ import { useConnections, usePersonas } from "../data/queries.ts";
 import { useEditing, useUi } from "../state/ui.ts";
 
 const Help = ({ children }: { children: ReactNode }) => <span className="sub">{children}</span>;
-const LinkBtn = ({ onClick, children, ...rest }: { onClick(): void; children: ReactNode; "aria-expanded"?: "true" | "false"; "aria-controls"?: string }) => <button className="link" onClick={onClick} {...rest}>{children}</button>;
+const LinkBtn = ({ onClick, children, ...rest }: { onClick(): void; children: ReactNode; disabled?: boolean; "aria-expanded"?: "true" | "false"; "aria-controls"?: string }) => <button className="link" onClick={onClick} {...rest}>{children}</button>;
 
 // ---- an app's panel: the sign-in link, a secret field, or what went wrong ----
 
@@ -52,6 +52,7 @@ export function AppPanel({ x, info }: { x: Connection; info: ConnInfo }) {
 		);
 	} else if (ui.pending) parts.push(<span key="wait" className="sub" role="status">Waiting…</span>);
 	if (ui.msg) parts.push(<div key="msg" className="error-line" role="status">{ui.msg}</div>);
+	else if (ui.said) parts.push(<div key="said" className="sub" role="status">{ui.said}</div>);
 	return parts.length ? <>{parts}</> : null;
 }
 
@@ -145,6 +146,7 @@ function AppRow({ x, info }: { x: Connection; info: ConnInfo }) {
 	const opening = (slot: string) => () => { ui.open = true; ui.slot = slot; ui.msg = ""; render(); secretFields.get(x.name + "." + slot)?.focus(); };
 	if (atHome(info)) for (const sl of x.slots) if (sl.slot !== "refresh_token") acts.push(<LinkBtn key={"s" + sl.slot} onClick={opening(sl.slot)}>{(sl.set ? "Replace " : "Set ") + (SLOT_LABEL[sl.slot] || "secret").toLowerCase()}</LinkBtn>);
 	if (canSignIn(x) && canConnectHere(x, info)) acts.push(<LinkBtn key="connect" onClick={() => void startConnect(x.name)}>{x.status === "ready" ? "Reconnect" : "Connect"}</LinkBtn>);
+	if (x.type === "mcp") acts.push(<LinkBtn key="refresh" disabled={ui.pending} onClick={() => void refreshTools(x.name)}>Refresh tools</LinkBtn>);
 	if (x.editable !== false && atHome(info) && info.writable) acts.push(<LinkBtn key="del" onClick={() => { ui.open = false; ui.msg = ""; if (!removeFromPlugin(x)) askDelete(x, deleteWords(x)); }}>{x.plugin ? "Remove" : "Delete"}</LinkBtn>);
 	if (x.grants && x.grants.length) acts.push(<LinkBtn key="bots" onClick={() => { ui.assign = !ui.assign; render(); }} aria-expanded={ui.assign ? "true" : "false"}>{ui.assign ? "Done" : "Bots"}</LinkBtn>);
 	const pid = "app-more-" + x.name;
@@ -158,7 +160,7 @@ function AppRow({ x, info }: { x: Connection; info: ConnInfo }) {
 		</div>
 	) : null;
 	const panel = <AppPanel x={x} info={info} />;
-	const hasPanel = !!ui.url || (ui.open && atHome(info)) || ui.pending || !!ui.msg;
+	const hasPanel = !!ui.url || (ui.open && atHome(info)) || ui.pending || !!ui.msg || !!ui.said;
 	const assign = ui.assign ? <GrantList x={x} /> : null;
 	const under = !!(more || hasPanel || (assign && x.grants && x.grants.length));
 	return (

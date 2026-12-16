@@ -9,6 +9,9 @@ import path from "node:path";
 import { test } from "node:test";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { Connector } from "../src/mcp.ts";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai";
 import { places, policy, type BuildDeps } from "../src/build.ts";
 import { parseConnection, readConnections, readConnectionsFile } from "../src/connections.ts";
@@ -55,7 +58,7 @@ const codeDef = (origin: string) => ({ type: "api", base_url: origin, auth: { ki
 type Answer = { status: number; headers: http.IncomingHttpHeaders; text: string };
 
 /** A runtime over a scratch house and a real connections.json, with the stand-in for `security` and the web server on a free port. */
-async function start(initial: Record<string, unknown> = {}, opts: { personas?: Record<string, string>; mcpServers?: string[]; steps?: FauxResponseFactory[]; secrets?: SecretStore } = {}) {
+async function start(initial: Record<string, unknown> = {}, opts: { personas?: Record<string, string>; mcpServers?: string[]; steps?: FauxResponseFactory[]; secrets?: SecretStore; connector?: Connector } = {}) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pibots-apps-"));
 	const file = path.join(dir, "config", "connections.json");
 	fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -65,7 +68,7 @@ async function start(initial: Record<string, unknown> = {}, opts: { personas?: R
 	const house = makeHouse(opts.personas ?? { dev: persona("D."), chief: persona("C.") });
 	const port = await freePort();
 	const servers = new Map((opts.mcpServers ?? []).map((n) => [n, { url: "https://old.example.com/mcp", headers: {} }]));
-	const { rt, logs } = await openRuntime(house, opts.steps ?? [], { connections: { config: readConnections(file), secrets: store, file }, mcp: { config: { file: "(test)", servers, skipped: [] } } });
+	const { rt, logs } = await openRuntime(house, opts.steps ?? [], { connections: { config: readConnections(file), secrets: store, file }, mcp: { config: { file: "(test)", servers, skipped: [] }, ...(opts.connector ? { connector: opts.connector } : {}) } });
 	const events: { type: string; data: unknown }[] = [];
 	rt.bus.subscribe((e) => events.push({ type: e.type, data: e.data }));
 	const web: Web = await listen({ ...rt.config, port, allowedHosts: [`bots.test:${port}`] }, TOKEN);
@@ -1031,6 +1034,33 @@ test("paste: no header goes on to discovery, a stdio server or a bad body is ref
 		assert.equal(tooLong.status, 400);
 		assert.match(jsonOf(tooLong).error, /too long/);
 		assert.deepEqual(Object.keys(s.onDisk().connections), []);
+	} finally {
+		await s.close();
+	}
+});
+
+test("POST /api/connections/:name/refresh lists an MCP server's tools again and says what changed; an API app or an unknown name is a 404", async () => {
+	const tools = ["list"];
+	const connector: Connector = async () => {
+		const srv = new Server({ name: "n", version: "1" }, { capabilities: { tools: {} } });
+		srv.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: tools.map((name) => ({ name, inputSchema: { type: "object" as const } })) }));
+		const [a, b] = InMemoryTransport.createLinkedPair();
+		await srv.connect(a);
+		const client = new Client({ name: "bots", version: "1" });
+		await client.connect(b);
+		return client;
+	};
+	const s = await start({ api1: apiDef("https://api.example.com") }, { mcpServers: ["n8n"], connector });
+	try {
+		await s.rt.mcp.ensure(["n8n"]);
+		tools.push("create");
+		const a = await s.call("/api/connections/n8n/refresh", { method: "POST", body: "{}" });
+		assert.equal(a.status, 200, a.text);
+		assert.deepEqual(jsonOf(a), { ok: true, tools: 2, added: ["create"], removed: [] });
+		assert.equal(a.headers["cache-control"], "no-store");
+		assert.equal((await s.call("/api/connections/api1/refresh", { method: "POST", body: "{}" })).status, 404);
+		assert.equal((await s.call("/api/connections/nope/refresh", { method: "POST", body: "{}" })).status, 404);
+		assert.equal((await s.call("/api/connections/n8n/refresh", { method: "POST", body: "{}", token: null })).status, 401);
 	} finally {
 		await s.close();
 	}

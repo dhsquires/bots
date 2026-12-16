@@ -10,7 +10,7 @@ export const secretFields = new Map<string, HTMLInputElement>();
 export function clearSecretFields() {
 	for (const el of secretFields.values()) el.value = "";
 	secretFields.clear();
-	for (const k of Object.keys(connState)) Object.assign(connState[k], { open: false, confirm: false, msg: "", url: "" });
+	for (const k of Object.keys(connState)) Object.assign(connState[k], { open: false, confirm: false, msg: "", url: "", said: "" });
 }
 /** The same cheap checks as the server, before the field is emptied and anything is sent: what is wrong, or "". */
 export function secretProblem(v: string): string {

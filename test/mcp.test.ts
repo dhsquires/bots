@@ -877,3 +877,57 @@ test("a client that connects after the 15 s race is lost is closed when it lands
 	assert.equal(closed, 1, "the late client is closed");
 	await m.close();
 });
+
+test("refresh lists a server's tools again on its open connection and says what came and went; a list_changed notice does it by itself", async () => {
+	const tools = ["alpha", "beta"];
+	let server: Server | undefined;
+	const connector: Connector = async () => {
+		const s = new Server({ name: "grows", version: "1" }, { capabilities: { tools: { listChanged: true } } });
+		s.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: tools.map((name) => ({ name, inputSchema: { type: "object" as const } })) }));
+		const [a, b] = InMemoryTransport.createLinkedPair();
+		await s.connect(a);
+		server = s;
+		const client = new Client({ name: "bots", version: "1" });
+		await client.connect(b);
+		return client;
+	};
+	const cfg: McpConfig = { file: "(test)", servers: new Map([["grows", { url: "https://grows.example/mcp", headers: {} }]]), skipped: [] };
+	let changes = 0;
+	const lines: string[] = [];
+	const mcp = new Mcp(cfg, (l) => lines.push(l), () => changes++, connector);
+	try {
+		await mcp.ensure(["grows"]);
+		assert.deepEqual(mcp.toolNames(["grows"]).sort(), ["grows_alpha", "grows_beta"]);
+		tools.splice(0, 2, "beta", "gamma");
+		const before = changes;
+		assert.deepEqual(await mcp.refresh("grows"), { ok: true, tools: 2, added: ["gamma"], removed: ["alpha"] });
+		assert.deepEqual(mcp.toolNames(["grows"]).sort(), ["grows_beta", "grows_gamma"]);
+		assert.ok(changes > before, "the extension is installed again");
+		assert.ok(lines.some((l) => /EVENT mcp grows listed again, 2 tools, 1 new, 1 gone/.test(l)));
+		// The server says its list changed: listed again a second later, with nothing pressed.
+		tools.push("delta");
+		await server!.sendToolListChanged();
+		await until(() => mcp.toolNames(["grows"]).includes("grows_delta"), 5_000, "the list_changed refresh");
+		assert.deepEqual(await mcp.refresh("nope"), { ok: false, error: "no MCP server nope" });
+	} finally {
+		await mcp.close();
+	}
+});
+
+test("refresh connects a server that is down at once, without waiting out the minute after a failure", async () => {
+	const state = many(1);
+	state.down = true;
+	const cfg: McpConfig = { file: "(test)", servers: new Map([["n8n", { url: "https://n8n.example/mcp", headers: {} }]]), skipped: [] };
+	const mcp = new Mcp(cfg, () => {}, () => {}, manyServer(state));
+	try {
+		await mcp.ensure(["n8n"]);
+		assert.deepEqual(mcp.toolNames(["n8n"]), []);
+		const failed = await mcp.refresh("n8n");
+		assert.equal(failed.ok, false);
+		state.down = false;
+		assert.deepEqual(await mcp.refresh("n8n"), { ok: true, tools: 2, added: [], removed: [], connected: true }, "nothing to compare with: it connected");
+		assert.equal(mcp.toolNames(["n8n"]).length, 2);
+	} finally {
+		await mcp.close();
+	}
+});

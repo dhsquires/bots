@@ -89,6 +89,35 @@ export async function startConnect(name: string) {
 	render();
 }
 
+/** What a Refresh found, in words: the count, and the tools that came or went by their own names (at most five each). */
+export function refreshWords(name: string, d: { tools: number; added: string[]; removed: string[]; connected?: boolean }): string {
+	const few = (l: string[]) => l.slice(0, 5).join(", ") + (l.length > 5 ? " and " + (l.length - 5) + " more" : "");
+	const count = d.tools === 1 ? "1 tool" : d.tools + " tools";
+	if (d.connected) return name + " is connected and lists " + count + ".";
+	const parts = [name + " lists " + count + "."];
+	if (d.added.length) parts.push("New: " + few(d.added) + ".");
+	if (d.removed.length) parts.push("Gone: " + few(d.removed) + ".");
+	if (!d.added.length && !d.removed.length) parts.push("Nothing changed.");
+	return parts.join(" ");
+}
+
+/** Lists an MCP server's tools again, for when it added some: the bots see the new list at their next step, with no restart. */
+export async function refreshTools(name: string) {
+	const ui = connUi(name);
+	ui.msg = "";
+	ui.said = "";
+	ui.pending = true;
+	render();
+	try {
+		ui.said = refreshWords(name, (await api("/api/connections/" + encodeURIComponent(name) + "/refresh", { method: "POST", body: "{}" })) as { tools: number; added: string[]; removed: string[]; connected?: boolean });
+		soon("connections", "personas");
+	} catch (e) {
+		ui.msg = (e as Error).message;
+	}
+	ui.pending = false;
+	render();
+}
+
 /** A loopback sign-in finished on the owner's other device: the address its browser ended on, which only this Mac can open, read by bots. */
 export async function finishPasted(name: string, address: string) {
 	const ui = connUi(name);

@@ -2,6 +2,11 @@
 
 What changed in each release, in the words of someone who uses bots. A release is a tag `vX.Y.Z` with a GitHub release whose notes are its section here ([Releasing](docs/releasing.md)).
 
+## 0.7.18
+
+- New tools on an MCP server reach the bots without a restart. Settings, MCP & APIs has Refresh tools on each MCP server's row, which lists its tools again and says which are new or gone, and a server that announces a change to its tools is listed again by itself.
+- A working bot moves only in the sidebar. Its chat's header shows it still, and the line under the last message has a plain spinner.
+
 ## 0.7.17
 
 - A bot's messages stay unread until you can see its chat. A chat left open in a background tab, in a window behind another or on another computer no longer clears the badge; the messages are read when you come back to it.

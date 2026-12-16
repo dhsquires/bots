@@ -18,7 +18,7 @@ import type { KeychainError } from "./keychain.ts";
 import { callbackFor, callbackUrls, ctEq, error, fromOwnerDevice, fromThisMac, json, jsonOf, type Res } from "./web-http.ts";
 
 /** What of the runtime these routes use. */
-export type ConnectionsHost = Pick<Runtime, "house" | "broker" | "personas" | "gate" | "bus" | "log" | "now" | "reserved" | "connectionsHash" | "connectionsFile" | "appPluginOf" | "pluginToolOf" | "grantRows" | "applyConnection" | "releaseConnection" | "connectionHolders">;
+export type ConnectionsHost = Pick<Runtime, "house" | "broker" | "personas" | "gate" | "bus" | "log" | "now" | "reserved" | "connectionsHash" | "connectionsFile" | "appPluginOf" | "pluginToolOf" | "grantRows" | "applyConnection" | "releaseConnection" | "connectionHolders" | "mcp">;
 
 /** Tests: MCP discovery and client registration without the network (src/mcp-discover.ts). */
 export type McpDeps = { discover?: (url: string) => Promise<Look>; register?: typeof register; probe?: (url: string, headers: Record<string, string>) => Promise<Probe> };
@@ -697,6 +697,13 @@ export function connectionRoutes(o: { config: Config; token: string; deps?: McpD
 			if (!back)
 				return error(res, 409, `Connect from the computer bots runs on (http://127.0.0.1:${config.port}/#/settings/apps) or from your own device through Tailscale Serve: the sign-in comes back to one of those addresses.`);
 			return json(res, 200, { url: r.broker.startConsent(name, back), ...(loop && !fromThisMac(config, req) ? { paste: true } : {}) });
+		}
+		// POST /api/connections/:name/refresh: an MCP server's tools listed again (it added or changed some), without a restart. Says what changed.
+		if (method === "POST" && (m = /^\/api\/connections\/([^/]+)\/refresh$/.exec(route))) {
+			const name = decodeURIComponent(m[1]);
+			if (r.broker.get(name)?.type !== "mcp" && !r.mcp.config.servers.has(name)) return error(res, 404, `no MCP server ${name}`);
+			const out = await r.mcp.refresh(name);
+			return out.ok ? json(res, 200, out, { "cache-control": "no-store" }) : json(res, 409, { error: escapeControls(out.error) }, { "cache-control": "no-store" });
 		}
 		// The address a loopback sign-in ended on, pasted from the owner's other device: read as the callback would read it.
 		if (method === "POST" && (m = /^\/api\/connections\/([^/]+)\/finish$/.exec(route))) {

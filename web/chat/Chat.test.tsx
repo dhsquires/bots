@@ -460,3 +460,20 @@ describe("reading a chat", () => {
 		}
 	});
 });
+
+describe("a working persona", () => {
+	test("moves in the sidebar only: the chat's bar shows its plain face, still, and the working line has a plain spinner", async () => {
+		const s = await shellPage();
+		s.S.personas = [persona({ running: true })];
+		s.on("GET", /^\/api\/(personas\/[^/]+\/sessions|feedback|outcomes)/, () => ({ sessions: [], feedback: [], weeks: [] }));
+		await chat("ops", s);
+		await settle(4);
+		const head = s.root.querySelector(".bar-who .bot")!;
+		expect(head.classList.contains("s-awake"), "its plain face, not the working pose made to move").toBe(true);
+		expect(head.classList.contains("live")).toBe(false);
+		const line = s.root.querySelector(".working")!;
+		expect(line.querySelector(".spin")).toBeTruthy();
+		expect(line.querySelector(".bot")).toBeNull();
+		expect(s.root.querySelector('.who[aria-label="Bots"] .bot.s-working.live'), "the sidebar's figure still moves").toBeTruthy();
+	});
+});
