@@ -28,6 +28,22 @@ export function catalogModel(id: CatalogId, model: string): Model<Api> | undefin
 	return catalogModels(id).find((m) => m.id === model);
 }
 
+/**
+ * Models a catalog no longer lists, each with the one that takes its place: an entry that still names one runs on the successor, and the log says
+ * so at each start, so a pi-ai update that drops a model never leaves a house that cannot start. Only a successor at the same price goes here.
+ */
+const RETIRED: Record<CatalogId, Readonly<Record<string, string>>> = {
+	anthropic: { "claude-sonnet-4-5": "claude-sonnet-4-6", "claude-sonnet-4-5-20250929": "claude-sonnet-4-6" },
+	openai: {},
+};
+
+/** The model that takes the place of `model`, when the catalog no longer lists it and names a successor it does list; else undefined. */
+export function retiredModel(id: CatalogId, model: string): string | undefined {
+	if (catalogModel(id, model)) return undefined;
+	const next = Object.hasOwn(RETIRED[id], model) ? RETIRED[id][model] : undefined;
+	return next && catalogModel(id, next) ? next : undefined;
+}
+
 /** pi-ai's provider for the catalog, which owns its API and its auth. */
 export function catalogProvider(id: CatalogId): Provider<Api> {
 	return CATALOGS[id].provider();

@@ -1,11 +1,11 @@
-// The one place that shows a file to the model: an image under the limits the model takes, decoded and re-encoded by Photon.
+// The one place that shows a file to the model: an image under the limits the model takes, decoded and re-encoded by pi-images.
 // Core, not a tool: the runtime (message attachments), the browser tool and the plugins (through env.image) all use it.
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ImageContent } from "@earendil-works/pi-ai";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { readConfined, type House } from "./house.ts";
 import { host, type Os } from "./platform.ts";
@@ -26,7 +26,7 @@ const MAX_VIEW_FILE = 40 * 1024 * 1024;
 let images: Promise<ImageProcessor> | undefined;
 
 /**
- * An image file as image content the model can take, scaled and re-encoded by Photon to fit VIEW; HEIC is turned into
+ * An image file as image content the model can take, scaled and re-encoded by pi-images to fit VIEW; HEIC is turned into
  * JPEG with sips first (on a Mac only). Undefined when it is not an image or cannot be decoded. For a file outside the
  * house (a temp file a tool made); a file in work/ goes through workImage, which opens it confined.
  */
@@ -87,8 +87,9 @@ export async function imageBytes(held: Uint8Array, ext: string, on: Os = host().
 	} catch {
 		return undefined;
 	}
-	images ??= createNodePhotonImages();
-	// A copy: Photon's worker takes the bytes' buffer, and a small Buffer shares Node's pool, which cannot be moved.
+	// In a worker thread, so a large photo never blocks the event loop; the thread exits 30 s after its last image and its memory goes with it.
+	images ??= createNodePiImages();
+	// A copy: the worker takes the bytes' buffer, and a small Buffer shares Node's pool, which cannot be moved.
 	const prepared = await (await images).prepare(new Uint8Array(bytes), mime, VIEW);
 	return prepared ? { type: "image", data: prepared.data, mimeType: prepared.mimeType } : undefined;
 }

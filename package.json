@@ -1,6 +1,6 @@
 {
   "name": "bots",
-  "version": "0.7.18",
+  "version": "0.7.19",
   "license": "Apache-2.0",
   "author": "Field Bureau and Werkstatt LLC (https://fieldbw.com)",
   "private": true,
@@ -25,14 +25,14 @@
     "typecheck": "tsc -p . && tsc -p web"
   },
   "dependencies": {
-    "@anthropic-ai/sandbox-runtime": "0.0.83",
-    "@earendil-works/chord": "1.7.0",
-    "@earendil-works/pi-ai": "1.7.0",
-    "@earendil-works/pi-durable": "1.7.0",
-    "@earendil-works/pi-schema": "1.7.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "croner": "11.0.1",
-    "ws": "8.23.1",
+    "@anthropic-ai/sandbox-runtime": "0.0.84",
+    "@earendil-works/chord": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-durable": "1.10.0",
+    "@earendil-works/pi-schema": "1.10.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "croner": "11.2.0",
+    "ws": "8.23.4",
     "yaml": "2.9.1"
   },
   "overrides": {

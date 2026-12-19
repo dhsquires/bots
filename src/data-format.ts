@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { writeAtomic } from "./fsx.ts";
 
-export const DATA_FORMAT = 2;
+export const DATA_FORMAT = 3;
 
 export const FORMAT_FILE = "data-format.json";
 

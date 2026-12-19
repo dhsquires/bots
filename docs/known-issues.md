@@ -478,7 +478,7 @@ The one working list of what bots does not do or does only partly: bugs, limits 
 
 ## Dependencies
 
-- `@anthropic-ai/sandbox-runtime` 0.0.83 (the newest) asks for zod ^3.25, and every zod 3 is under GHSA-mrhx-c7xc-m3w5 (zod before 4.6.6). An `overrides` entry in package.json gives it zod 4.6.7 instead: srt imports `zod/v3`, which zod 4 still ships, and its schemas parse as before. srt's zod validates only the settings file bots writes for it and a decider client's messages, and bots has no decider. When srt itself asks for zod 4, drop the override.
+- `@anthropic-ai/sandbox-runtime` 0.0.84 (the newest) asks for zod ^3.25, and every zod 3 is under GHSA-mrhx-c7xc-m3w5 (zod before 4.6.6). An `overrides` entry in package.json gives it zod 4.6.7 instead: srt imports `zod/v3`, which zod 4 still ships, and its schemas parse as before. srt's zod validates only the settings file bots writes for it and a decider client's messages, and bots has no decider. When srt itself asks for zod 4, drop the override.
 
 ## Recall's index
 

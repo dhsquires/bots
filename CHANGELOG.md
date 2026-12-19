@@ -2,6 +2,11 @@
 
 What changed in each release, in the words of someone who uses bots. A release is a tag `vX.Y.Z` with a GitHub release whose notes are its section here ([Releasing](docs/releasing.md)).
 
+## 0.7.19
+
+- Pi Durable and its libraries are updated to 1.10.0 (from 1.7.0), along with the sandbox runtime, the MCP SDK, `ws` and `croner`. A bot's prompt and tools are no longer sent again in full when their order changes, so long runs keep their prompt cache, and images are shrunk for the model faster and with far less memory. Pi 1.8 migrates the session store, so the house's data format is now 3: once this version has opened a house, 0.7.18 and older refuse it, and Go back to them is not offered.
+- Claude Sonnet 4.5 is no longer in the catalog. A house that still names it runs on Sonnet 4.6, at the same price, and the log says so at each start until you choose a model in Settings, Model.
+
 ## 0.7.18
 
 - New tools on an MCP server reach the bots without a restart. Settings, MCP & APIs has Refresh tools on each MCP server's row, which lists its tools again and says which are new or gone, and a server that announces a change to its tools is listed again by itself.

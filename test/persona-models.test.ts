@@ -40,7 +40,7 @@ test("models: a provider named twice for two servers, one model with two windows
 	assert.throws(() => parseModels({ models: [{ name: "a", base_url: "http://127.0.0.1:1/v1", id: "x" }, { name: "b", base_url: "http://127.0.0.1:1/v1", id: "x", context_window: 98304, max_tokens: 12288 }], default_model: "a" }, F), /the same model \(x\) with another context_window/);
 	// The same model with another thinking level is fine.
 	assert.equal(parseModels({ models: [{ name: "a", base_url: "http://127.0.0.1:1/v1", id: "x" }, { name: "b", base_url: "http://127.0.0.1:1/v1", id: "x", thinking: "high", max_tokens: 16384 }], default_model: "a" }, F).models.length, 2);
-	const claude = (name: string, key: string) => ({ name, kind: "anthropic", id: "claude-sonnet-4-5", key_file: key });
+	const claude = (name: string, key: string) => ({ name, kind: "anthropic", id: "claude-sonnet-4-6", key_file: key });
 	assert.throws(() => parseModels({ models: [claude("a", "k1"), claude("b", "k2")], default_model: "a" }, F), /share its key_file/);
 });
 

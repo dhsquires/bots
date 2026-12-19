@@ -487,7 +487,7 @@ test("Setup edit: tokens a day sends a number, empty takes its own cap out, and 
 	expect(editChanges(EDIT as Any, "limits", { ...form, daily_tokens: "many" })).toMatch(/^Tokens a day must be a whole number/);
 });
 
-const MODELS = [{ name: "local", id: "qwen-27b", provider: "OpenAI-compatible server", default: true }, { name: "claude", id: "claude-sonnet-4-5", provider: "Anthropic (Claude)", default: false }];
+const MODELS = [{ name: "local", id: "qwen-27b", provider: "OpenAI-compatible server", default: true }, { name: "claude", id: "claude-sonnet-4-6", provider: "Anthropic (Claude)", default: false }];
 
 test("Setup edit: with two models the Limits card names the one it runs on and the form picks another; empty is the house's default", async () => {
 	const p = await editPage({ ...EDIT, model: null, models: MODELS });

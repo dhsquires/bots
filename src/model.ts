@@ -11,7 +11,7 @@ import type { PluginProvider } from "./plugin-api.ts";
 import { DEFAULT_KIND, providerFor } from "./providers.ts";
 import { readKeyFile, sayOnce } from "./secret-file.ts";
 import { KEY_OVER_HTTP, keyOverPlainHttp } from "./plain-http.ts";
-import { catalogModel, catalogProvider, type CatalogId } from "./catalog.ts";
+import { catalogModel, catalogProvider, retiredModel, type CatalogId } from "./catalog.ts";
 import { credentialStore, readSignIn } from "./signin.ts";
 
 /** The thinking level of a runtime given no model settings (a test, with its faux model). */
@@ -42,6 +42,8 @@ export type ModelSettings = {
 	thinkingMap?: Record<string, string | null>;
 	/** A file name in ~/.config/bots/ that holds the key; absent: no key is sent. */
 	keyFile?: string;
+	/** The id bots.yaml names when its catalog retired it and `id` is the successor (src/catalog.ts, retiredModel). */
+	retired?: string;
 	/** The environment variable a build's coding agent gets the key in. */
 	keyEnv: "BOTS_MODEL_KEY";
 };
@@ -97,8 +99,11 @@ export function parseModelEntry(raw: unknown, file: string, at = "model", find: 
 	for (const [k, v] of Object.entries(raw)) if (!CORE_MODEL_KEYS.has(k)) rest[k] = v;
 	const endpoint = provider!.parse(rest, { file, at });
 	if (!own("id")) bad("id", endpoint.catalog ? `is required: a ${provider!.label} model, as Settings, Model lists them` : "is required: the model id the server lists at GET <base_url>/models");
-	const id = str("id");
-	if (!/^[^\s\p{C}]{1,200}$/u.test(id)) bad("id", "must be one word of up to 200 characters, as the server lists it");
+	const named = str("id");
+	if (!/^[^\s\p{C}]{1,200}$/u.test(named)) bad("id", "must be one word of up to 200 characters, as the server lists it");
+	// A model the catalog dropped runs on its successor, as Settings then shows it, instead of stopping the start.
+	const successor = endpoint.catalog ? retiredModel(endpoint.catalog, named) : undefined;
+	const id = successor ?? named;
 	// A hosted provider's model is its catalog's: what it is, how much it holds, whether it thinks and sees.
 	const known = endpoint.catalog ? catalogModel(endpoint.catalog, id) : undefined;
 	if (endpoint.catalog && !known) bad("id", `names no ${provider!.label} model bots knows: choose one in Settings, Model`);
@@ -144,6 +149,7 @@ export function parseModelEntry(raw: unknown, file: string, at = "model", find: 
 		...(endpoint.keyFile ? { keyFile: endpoint.keyFile } : {}),
 		...(endpoint.catalog ? { catalog: endpoint.catalog } : {}),
 		...(endpoint.signIn ? { signIn: true } : {}),
+		...(successor ? { retired: named } : {}),
 		keyEnv: "BOTS_MODEL_KEY",
 	};
 }
@@ -215,6 +221,9 @@ function separateProviders(models: ModelSettings[], def: ModelSettings | undefin
 
 export { KEY_OVER_HTTP, keyOverPlainHttp } from "./plain-http.ts";
 
+const retiredWarn = (at: string, m: ModelSettings) =>
+	`${at === "model" ? "model.id" : `${at} id`} ${m.retired} is no longer offered, so bots runs ${m.id} in its place: choose a model in Settings, Model to keep this choice or make another`;
+
 /** The model this process runs, and what the log should say about it; with no model block, why there is none. */
 export function resolveModel(config: Pick<Config, "model"> & Partial<Pick<Config, "models">>): ModelChoice {
 	const s = config.model;
@@ -222,11 +231,13 @@ export function resolveModel(config: Pick<Config, "model"> & Partial<Pick<Config
 	const warns: string[] = [];
 	if (s.contextWindow < COMFORTABLE_WINDOW) warns.push(`model.context_window is below ${COMFORTABLE_WINDOW}: a persona with many tools may compact after most runs`);
 	if (keyOverPlainHttp(s)) warns.push(KEY_OVER_HTTP);
+	if (s.retired) warns.push(retiredWarn("model", s));
 	// The other entries a persona may run on: the same two warnings, named.
 	for (const m of config.models ?? []) {
 		if (m === s) continue;
 		if (m.contextWindow < COMFORTABLE_WINDOW) warns.push(`models entry ${m.name}: context_window is below ${COMFORTABLE_WINDOW}: a persona with many tools may compact after most runs`);
 		if (keyOverPlainHttp(m)) warns.push(`models entry ${m.name}: ${KEY_OVER_HTTP}`);
+		if (m.retired) warns.push(retiredWarn(`models entry ${m.name}:`, m));
 	}
 	return { settings: s, ...(warns.length ? { warn: warns.join("; ") } : {}) };
 }

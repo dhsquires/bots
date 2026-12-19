@@ -8,7 +8,8 @@ import path from "node:path";
 import { test } from "node:test";
 import YAML from "yaml";
 import { readCandidate } from "../src/config-apply.ts";
-import { HOSTED_WINDOW, houseModels, modelObject, parseModelEntry, probeModel } from "../src/model.ts";
+import { retiredModel } from "../src/catalog.ts";
+import { HOSTED_WINDOW, houseModels, modelObject, parseModelEntry, parseModels, probeModel, resolveModel } from "../src/model.ts";
 import { credentialStore, readSignIn, signInFile, signOut, SignIns, type LoginRunner } from "../src/signin.ts";
 import { rig } from "./settings-rig.ts";
 
@@ -21,8 +22,21 @@ const home = (t: { after(f: () => void): void }) => {
 const key = (h: string, name: string, value: string) => fs.writeFileSync(path.join(h, ".config", "bots", name), `${value}\n`, { mode: 0o600 });
 const OAUTH = { type: "oauth", access: "at-1", refresh: "rt-1", expires: Date.now() + 3_600_000, clientId: "c-1", scopes: ["chatgpt.tokens.use.direct"] };
 
+test("a model the catalog retired runs on its successor and the start says so; a successor never replaces a model still listed or an unknown one", () => {
+	const s = parseModelEntry({ kind: "anthropic", id: "claude-sonnet-4-5", key_file: "k", context_window: 200_000 }, "bots.yaml");
+	assert.deepEqual([s.id, s.retired, s.contextWindow], ["claude-sonnet-4-6", "claude-sonnet-4-5", 200_000], "the entry's own limits still hold");
+	assert.equal(modelObject(s).id, "claude-sonnet-4-6");
+	assert.match(resolveModel({ model: s, models: [s] }).warn ?? "", /model\.id claude-sonnet-4-5 is no longer offered, so bots runs claude-sonnet-4-6 in its place: choose a model in Settings, Model/);
+	const both = parseModels({ models: [{ name: "a", kind: "anthropic", id: "claude-haiku-4-5", key_file: "k" }, { name: "b", kind: "anthropic", id: "claude-sonnet-4-5-20250929", key_file: "k" }], default_model: "a" }, "bots.yaml");
+	assert.match(resolveModel(both).warn ?? "", /models entry b: id claude-sonnet-4-5-20250929 is no longer offered/);
+	assert.equal(resolveModel({ model: both.model, models: [both.model!] }).warn, undefined, "a listed model has no warning");
+	assert.equal(retiredModel("anthropic", "claude-sonnet-4-6"), undefined, "a listed model stays itself");
+	assert.equal(retiredModel("anthropic", "toString"), undefined, "only the table's own names");
+	assert.throws(() => parseModelEntry({ kind: "anthropic", id: "claude-nope", key_file: "k" }, "bots.yaml"), /names no Anthropic \(Claude\) model bots knows/);
+});
+
 test("an anthropic entry takes its model from the catalog: window, reply, thinking and pictures, with the entry's limits checked against it", () => {
-	const s = parseModelEntry({ kind: "anthropic", id: "claude-sonnet-4-5", key_file: "anthropic_key" }, "bots.yaml");
+	const s = parseModelEntry({ kind: "anthropic", id: "claude-haiku-4-5", key_file: "anthropic_key" }, "bots.yaml");
 	assert.deepEqual([s.api, s.provider, s.catalog, s.keyFile, s.baseUrl], ["anthropic-messages", "anthropic", "anthropic", "anthropic_key", "https://api.anthropic.com"]);
 	assert.equal(s.contextWindow, 200_000, "its own window when it is under the cap");
 	assert.equal(s.images, true, "it takes pictures, so the default is yes");
@@ -30,9 +44,9 @@ test("an anthropic entry takes its model from the catalog: window, reply, thinki
 	assert.equal(big.contextWindow, HOSTED_WINDOW, "a million-token window is capped by default");
 	assert.equal(modelObject(big).api, "anthropic-messages");
 	assert.throws(() => parseModelEntry({ kind: "anthropic", id: "claude-nope", key_file: "k" }, "bots.yaml"), /model\.id names no Anthropic \(Claude\) model bots knows/);
-	assert.throws(() => parseModelEntry({ kind: "anthropic", id: "claude-sonnet-4-5" }, "bots.yaml"), /model\.key_file is required/);
-	assert.throws(() => parseModelEntry({ kind: "anthropic", id: "claude-sonnet-4-5", key_file: "k", base_url: "http://x" }, "bots.yaml"), /unknown field `model\.base_url`/);
-	assert.throws(() => parseModelEntry({ kind: "anthropic", id: "claude-sonnet-4-5", key_file: "k", context_window: 300_000 }, "bots.yaml"), /at most 200000, the most claude-sonnet-4-5 holds/);
+	assert.throws(() => parseModelEntry({ kind: "anthropic", id: "claude-haiku-4-5" }, "bots.yaml"), /model\.key_file is required/);
+	assert.throws(() => parseModelEntry({ kind: "anthropic", id: "claude-haiku-4-5", key_file: "k", base_url: "http://x" }, "bots.yaml"), /unknown field `model\.base_url`/);
+	assert.throws(() => parseModelEntry({ kind: "anthropic", id: "claude-haiku-4-5", key_file: "k", context_window: 300_000 }, "bots.yaml"), /at most 200000, the most claude-haiku-4-5 holds/);
 });
 
 test("a chatgpt entry is a sign-in with no key file, and a model that does not think refuses a thinking level", () => {
@@ -47,7 +61,7 @@ test("the credentials: a key file's key on every read, a sign-in written 0600 by
 	const h = home(t);
 	const env = { HOME: h };
 	key(h, "anthropic_key", "sk-ant-1");
-	const s = parseModelEntry({ kind: "anthropic", id: "claude-sonnet-4-5", key_file: "anthropic_key" }, "bots.yaml");
+	const s = parseModelEntry({ kind: "anthropic", id: "claude-sonnet-4-6", key_file: "anthropic_key" }, "bots.yaml");
 	const auth = await houseModels(s, env).getAuth("anthropic");
 	assert.ok(auth, "the key file configures the provider");
 	key(h, "anthropic_key", "sk-ant-2");
@@ -112,7 +126,7 @@ test("a sign-out during a refresh wins: the refreshed token is not written back,
 test("the check: Anthropic is asked for its model list with the key; a refused key and no sign-in are each said", async (t) => {
 	const h = home(t);
 	const env = { HOME: h };
-	const s = parseModelEntry({ kind: "anthropic", id: "claude-sonnet-4-5", key_file: "anthropic_key" }, "bots.yaml");
+	const s = parseModelEntry({ kind: "anthropic", id: "claude-sonnet-4-6", key_file: "anthropic_key" }, "bots.yaml");
 	assert.equal((await probeModel(s, env)).ok, false);
 	key(h, "anthropic_key", "sk-ant-1");
 	const asked: { url: string; headers: Record<string, string> }[] = [];
@@ -156,10 +170,10 @@ test("a sign-in names OpenAI's address, takes the pasted address in place of the
 test("the Model form moves an OpenAI-compatible entry to Anthropic: the server keys go, kind and the key file come, the core keys stay", async () => {
 	const r = await rig({ yaml: "# the house\nconcurrency: 1\nmodel:\n  base_url: http://127.0.0.1:9999/v1\n  id: local-model\n  provider: house\n  key_file: local_key\n  thinking: low\n" });
 	try {
-		const a = await r.call("POST", "/api/settings/model", { block: { kind: "anthropic", key_file: "anthropic_key", id: "claude-sonnet-4-5", thinking: "low", images: true, context_window: null } });
+		const a = await r.call("POST", "/api/settings/model", { block: { kind: "anthropic", key_file: "anthropic_key", id: "claude-sonnet-4-6", thinking: "low", images: true, context_window: null } });
 		assert.equal(a.status, 200, JSON.stringify(a.body));
 		const m = (YAML.parse(readCandidate(r.root)!.text) as { model: Record<string, unknown> }).model;
-		assert.deepEqual(m, { id: "claude-sonnet-4-5", thinking: "low", kind: "anthropic", key_file: "anthropic_key", images: true });
+		assert.deepEqual(m, { id: "claude-sonnet-4-6", thinking: "low", kind: "anthropic", key_file: "anthropic_key", images: true });
 		const back = await r.call("POST", "/api/settings/model", { block: { kind: "nope", id: "x" } });
 		assert.equal(back.status, 400);
 		assert.match(back.body.error, /kind must be one of openai, chatgpt, anthropic/);
@@ -191,7 +205,7 @@ test("List models gives a hosted provider's catalog, detect finds the usual serv
 	try {
 		const list = await r.call("POST", "/api/settings/model/list", { kind: "anthropic" });
 		assert.equal(list.status, 200);
-		assert.ok(list.body.models.some((m: { id: string; tools: boolean }) => m.id === "claude-sonnet-4-5" && m.tools));
+		assert.ok(list.body.models.some((m: { id: string; tools: boolean }) => m.id === "claude-sonnet-4-6" && m.tools));
 		assert.equal((await r.call("POST", "/api/settings/model/list", { kind: "nope" })).status, 400);
 		const found = await r.call("POST", "/api/settings/model/detect", {});
 		assert.deepEqual(found.body.found, [{ label: "LM Studio", base_url: "http://127.0.0.1:1234/v1", models: 2 }]);

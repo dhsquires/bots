@@ -59,13 +59,14 @@ model:
 ```yaml
 model:
   kind: anthropic        # Claude, paid per use
-  id: claude-sonnet-4-5
+  id: claude-sonnet-4-6
   key_file: anthropic_key
 ```
 
 - `chatgpt` (`plugins/chatgpt`) uses Sign in with ChatGPT, OpenAI's own flow for other apps: Settings, Model, ChatGPT plan, Sign in with ChatGPT opens OpenAI's page, and the answer comes back to this computer on `127.0.0.1:1455`. From a browser on another computer (a phone on the tailnet) the page it ends on does not load: paste that whole address into the box on the Model tab. The sign-in is kept in `~/.config/bots/signin-chatgpt.json` (mode 0600) and refreshed by bots when it runs out, one refresh at a time across the whole process (a second request reads the token the first wrote); Sign out removes it, and a refresh under way at that moment is not written back. The lock is this process's own: another process reading the same file is not serialized with it. Use counts against the plan's limits, and a run past them fails as a refused account does. The entry takes no other keys. It reaches the OpenAI Responses API (`openai-responses`).
 - `anthropic` (`plugins/anthropic`) takes an API key from console.anthropic.com in `key_file` (required), and reaches Anthropic's Messages API (`anthropic-messages`). A Claude.ai subscription is not offered: Anthropic does not let other apps sign in with one.
 - For both, `context_window` defaults to the model's own window, up to 262144 (a larger one costs more per run), and may not be larger than the model's; `max_tokens` may not be larger than the model's longest reply; `images` defaults to whether the model takes pictures; and `thinking` must be `off` for a model that does not think. The check (State, Check now) asks Anthropic's model list with the key, and for a sign-in, that it still holds (refreshing it when it ran out).
+- When a pi-ai update drops a model from its catalog, an entry that still names it runs on the successor `src/catalog.ts` names for it at the same price (`claude-sonnet-4-5` runs on `claude-sonnet-4-6`), and each start logs a WARN saying so until the Model tab saves a model. A dropped model with no successor there fails the start, as an unknown id does.
 - A build's coding agent gets an Anthropic model with its key as it gets a server's. It does not get a ChatGPT sign-in: a build with `kind: chatgpt` fails and says so ([Builds](builds.md)).
 
 The OpenAI API and the Gemini API with a key are OpenAI-compatible servers: the Model tab's OpenAI API and Gemini API buttons fill in `https://api.openai.com/v1` and `https://generativelanguage.googleapis.com/v1beta/openai`.
