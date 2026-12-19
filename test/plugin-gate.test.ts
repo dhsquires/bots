@@ -175,3 +175,56 @@ test("a tool that acts outside the house added to persona.md mid-run keeps bots_
 	assert.match(asked!, /Sent/);
 	assert.doesNotMatch(house.memory("desk"), /asked/);
 });
+
+const ASKER = fixture("asker");
+const askerRuns = () => ((globalThis as { askerRuns?: unknown[] }).askerRuns ??= []);
+
+test("a write tool that asks makes a card where it would be refused, and approving the card runs exactly that call once and tells the persona", async () => {
+	const { readPendingCards, readCard } = await import("../src/approval.ts");
+	// A continuous persona in a run someone else started: the call waits on a card that says what the plugin says it does.
+	const { house, results } = await run("  tools: [asker_tool]\n", [ASKER], [["asker_tool", { note: "hello" }]], "other");
+	assert.match(results[0].text, /Not run: asker\/asker_tool needs Alex's approval, and card mcp_\w+ asks for it\. End your turn/);
+	const [card] = readPendingCards(house);
+	assert.equal(card.via, "plugin");
+	assert.equal(card.server, "asker");
+	assert.equal(card.request, "Writes “hello” to the test's list");
+	assert.equal(askerRuns().length, 0, "nothing ran before the owner answered");
+	const { rt } = await openRuntime(house, [], { plugins: await loadPlugins([ASKER], house.root) });
+	try {
+		assert.equal((await rt.answerApproval(card.id, { decision: "once", hash: card.hash, always: { keys: [] } })).status, 400, "a plugin's call cannot be allowed always");
+		assert.equal((await rt.answerApproval(card.id, { decision: "once", hash: card.hash })).status, 202);
+		await until(() => readCard(house, card.id)?.done === true, 8000, "the card");
+		assert.deepEqual(askerRuns().at(-1), { note: "hello" });
+		const told = fs.readFileSync(path.join(house.personaDir("ops"), "inbox", `mcp-result-${card.id}.md`), "utf8");
+		assert.match(told, /asker\/asker_tool with \{"note":"hello"\}:\n\nasker ran with hello/);
+	} finally {
+		await rt.close();
+	}
+	assert.equal(askerRuns().filter((a) => (a as { note: string }).note === "hello").length, 1, "once");
+});
+
+test("a write tool that asks runs at once in the owner's own fresh run, and is not refused for a persona that keeps one conversation", async () => {
+	const fresh = await run("  session: fresh\n  tools: [asker_tool]\n", [ASKER], [["asker_tool", { note: "now" }]]);
+	assert.equal(fresh.results[0].text, "asker_tool says now", "execute runs, not ask.run");
+	const house = makeHouse({});
+	const { installPlugins, pluginEnv } = await import("../src/plugin.ts");
+	const { reservedNames } = await import("../src/tools/index.ts");
+	const catalog = installPlugins(await loadPlugins([ASKER], house.root), pluginEnv(house, () => {}, Date.now), reservedNames([])).catalog;
+	assert.equal(catalog.get("asker_tool")?.asks, true);
+	const base = "---\ndescription: Ops.\n---\nYou.\n";
+	const lines = check("ops", base.replace("description: Ops.", "description: Ops.\nbots:\n  tools: [asker_tool]"), "r", base, { catalog });
+	assert.ok(lines.some((l) => /anywhere else each call waits for you on a card that shows exactly what it does/.test(l)), lines.join("\n"));
+});
+
+test("a plugin's ask is checked at load: only a write tool may ask, and it needs show and run", async () => {
+	const house = makeHouse({});
+	const { installPlugins, pluginEnv } = await import("../src/plugin.ts");
+	const { reservedNames } = await import("../src/tools/index.ts");
+	const { echo } = await import("./fixtures/plugins/tool.ts");
+	const report = (tool: ReturnType<typeof echo>) =>
+		installPlugins([{ spec: "t", state: "loaded", plugin: { name: "t", api: 17, tools: () => [tool] } }], pluginEnv(house, () => {}, Date.now), reservedNames([])).report[0];
+	const ask = { show: () => "x", run: async () => ({ text: "x" }) };
+	assert.match(report(echo("t_read", { effect: "read", ask })).error ?? "", /ask is for a tool whose effect is write/);
+	assert.match(report(echo("t_half", { effect: "write", ask: { show: () => "x" } as never })).error ?? "", /ask must be \{ show\(args\), run\(args, signal\) \}/);
+	assert.equal(report(echo("t_ok", { effect: "write", ask })).state, "loaded");
+});

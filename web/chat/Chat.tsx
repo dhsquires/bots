@@ -373,9 +373,27 @@ function HouseTraffic({ id, m }: { id: string; m: Message }) {
 				</div>
 				<Clamped id={m.id} text={m.body} lines={2} />
 				<Files m={m} />
+				{m.to === id ? <ReadIn id={id} m={m} /> : null}
 			</div>
 		</div>
 	);
+}
+
+/**
+ * Under another bot's message to this one: the run that took it, from today's records, and whether that run wrote
+ * anything back, so a message the persona read and chose not to answer does not look skipped. Nothing for an older
+ * message, whose day's runs the page has not read, or one still waiting for its run. A reply to a persona whose persona.md
+ * does not load is not in the page's messages, so a run that answered only that persona reads as no reply.
+ */
+function ReadIn({ id, m }: { id: string; m: Message }) {
+	const h = useHouse();
+	const r = (h.runs || []).find((x) => x.persona === id && x.consumed?.includes(m.id));
+	if (!r) return null;
+	const link = <a className="link" href={runLink(r.id, r.started)}>{r.status === "running" ? "Reading it now" : r.status === "succeeded" ? "Read in its run" : "Its run " + statusWord(r.status)}</a>;
+	// "No reply" only when the messages the page holds (the newest 500) reach back past the run's start, so a reply is not just out of reach.
+	const reach = h.messages.length < 500 || h.messages.some((x) => Date.parse(x.created) <= Date.parse(r.started));
+	const silent = r.status === "succeeded" && reach && !h.messages.some((x) => x.from === id && x.run === r.id);
+	return <div className="read-in">{link}{silent ? " · no reply" : ""}</div>;
 }
 
 

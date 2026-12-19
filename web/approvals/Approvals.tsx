@@ -401,13 +401,13 @@ function McpCard({ a }: { a: Card }) {
 				<span>{a.asked}</span>
 				{o.thread ? <span className="mono">{o.thread}</span> : null}
 			</div>
-			{a.request ? <div className="goes"><div>Sends <span className="mono">{a.request}</span></div></div> : null}
+			{a.request && a.via === "plugin" ? <div className="goes"><div>{a.request}</div></div> : a.request ? <div className="goes"><div>Sends <span className="mono">{a.request}</span></div></div> : null}
 			{d ? <div className="goes"><div>{"Workflow “" + d.name + "”, last changed "}<Time at={d.updatedAt} /></div><div className="muted">{d.nodes.length ? d.nodes.join(", ") : "no nodes listed"}</div></div> : null}
 			{a.unknown ? <div className="error-line">{"What this runs could not be read: " + a.unknown + ". Approving runs it without knowing what it does."}</div> : null}
 			<h3>The arguments it runs with</h3>
 			<pre>{a.args_text}</pre>
 			<WokeBlock a={a} />
-			{a.approved || a.unknown ? null : <Always a={a} />}
+			{a.approved || a.unknown || a.via === "plugin" ? null : <Always a={a} />}
 			<div className="actions">
 				{a.approved ? <span className="muted">Approved, running.</span> : <Btn className="btn primary" onPress={() => answer("once")}>{a.unknown ? "Run it without knowing" : ui.always[a.id]?.on ? "Run it and always allow" : "Run it"}</Btn>}
 				{a.approved ? null : <Btn onPress={() => answer("reject")}>Refuse</Btn>}
@@ -851,9 +851,9 @@ function CardBody({ a }: { a: Card }) {
 	}
 }
 
-/** A few words of what a card is about, so two cards of one kind tell apart while folded: the note, the call's arguments, the reason given. */
+/** A few words of what a card is about, so two cards of one kind tell apart while folded: the note, the call's arguments (after a plugin's line of what it does), the reason given. */
 function cardHint(a: Card) {
-	const t = a.kind === "note" || a.kind === "about" ? a.line : a.kind === "save" ? (a.what === "skill" ? "skill " : "schedule ") + a.name : a.kind === "mcp" ? a.args_text : a.kind === "limit" ? a.summary : a.kind === "settings" ? a.why : a.reason;
+	const t = a.kind === "note" || a.kind === "about" ? a.line : a.kind === "save" ? (a.what === "skill" ? "skill " : "schedule ") + a.name : a.kind === "mcp" ? (a.via === "plugin" && a.request ? a.request + " " + a.args_text : a.args_text) : a.kind === "limit" ? a.summary : a.kind === "settings" ? a.why : a.reason;
 	const one = String(t || "").replace(/\s+/g, " ").trim();
 	return one.length > 120 ? one.slice(0, 119) + "…" : one;
 }

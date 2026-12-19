@@ -411,6 +411,19 @@ describe("Always allow and the grants", () => {
 		await press(button(row, "Run it without knowing"));
 		expect(posts(p.s)[0].body).toEqual({ decision: "once", hash: "h1", unknown: true });
 	});
+
+	test("a plugin's card says what the plugin says the call does, offers no Always allow, and Run it sends only the hash", async () => {
+		const p = await page();
+		const card = { kind: "mcp", via: "plugin", request: "Types into t2d (opencode, idle, in “knowledge / 1”, /) and presses Enter.", id: "mcp_01J00000000000000000000003", persona: "frontdesk", run: "r1", asked: "x", server: "herdr", tool: "herdr_send", args: { terminal: "t2d", text: "go on" }, args_text: '{"terminal": "t2d", "text": "go on"}', origin: { from: "alex", hop: 0, quote: "q" }, details: null, unknown: null, hash: "h1", asked_at: "2026-11-26T09:00:00+01:00", approved: false };
+		const row = await rowOf(p, card);
+		expect(words(row)).toMatch(/wants to run herdr\/herdr_send/);
+		expect(words(row)).toMatch(/Types into t2d \(opencode, idle, in “knowledge \/ 1”, \/\) and presses Enter\./);
+		expect(words(row)).not.toMatch(/Sends/);
+		expect(row.querySelectorAll('input[type="checkbox"]').length).toBe(0);
+		p.s.on("POST", /^\/api\/approvals\//, () => ({ ok: true }));
+		await press(button(row, "Run it"));
+		expect(posts(p.s)[0].body).toEqual({ decision: "once", hash: "h1" });
+	});
 });
 
 describe("held notes", () => {

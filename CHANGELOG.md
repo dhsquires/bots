@@ -2,6 +2,11 @@
 
 What changed in each release, in the words of someone who uses bots. A release is a tag `vX.Y.Z` with a GitHub release whose notes are its section here ([Releasing](docs/releasing.md)).
 
+## 0.7.20
+
+- Your bots can look after your coding agents in Herdr. The new `herdr` plugin (Settings, Plugins) gives a bot three tools: list your Herdr terminals with which agents are idle, read what an agent last did, and type a direction into an idle agent. Every direction waits for you on an approval card that names the terminal and the exact words, unless you started the run yourself ([Herdr](docs/herdr.md)).
+- A plugin's write tool can now ask on a card instead of being refused (plugin API 17, `ask`), so it also works for a bot that keeps one conversation or runs on a schedule. The chat shows which run read another bot's message, and says when that run sent no reply.
+
 ## 0.7.19
 
 - Pi Durable and its libraries are updated to 1.10.0 (from 1.7.0), along with the sandbox runtime, the MCP SDK, `ws` and `croner`. A bot's prompt and tools are no longer sent again in full when their order changes, so long runs keep their prompt cache, and images are shrunk for the model faster and with far less memory. Pi 1.8 migrates the session store, so the house's data format is now 3: once this version has opened a house, 0.7.18 and older refuse it, and Go back to them is not offered.

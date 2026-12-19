@@ -423,8 +423,22 @@ export function botsExtension(env: AdminEnv) {
 								};
 						}
 						// A plugin's tool that acts outside the house (or declares nothing, which counts as that) runs only in a fresh run the owner alone started
-						// in which nothing from outside has come back. There is no card for it yet: the run is told to ask.
+						// in which nothing from outside has come back. Anywhere else one that asks (PluginTool.ask) makes a card for exactly this call, and
+						// any other is refused and the run is told to ask.
 						const declared = env.plugins?.catalog.get(call.name);
+						const ask = declared?.ask;
+						if (declared?.effect === "write" && !(free && run?.tainted !== true) && ask)
+							return {
+								block: await requestCard(env, api, context, {
+									persona: persona.id,
+									run,
+									server: declared.plugin,
+									tool: call.name,
+									args: call.arguments as JsonObject,
+									plugin: { show: (a) => Promise.resolve(ask.show(a)) },
+									why: whyAsk(run?.tainted === true),
+								}),
+							};
 						if (declared?.effect === "write" && !(free && run?.tainted !== true)) {
 							decide({ kind: "refused", source: "gate", op: call.name, reason: `it acts outside the house: ${whyAsk(run?.tainted === true)}`, args: call.arguments });
 							return { block: `Not run: ${call.name} acts outside the house, and it runs only in a fresh run that ${env.house.owner.name} alone started and that has read nothing from outside. Do not retry; tell ${env.house.owner.id} with bots_ask what it should do.` };

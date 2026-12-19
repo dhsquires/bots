@@ -649,7 +649,7 @@ export class Runtime {
 			},
 		});
 		const cardEnv = { house: this.house, now: this.now, log: this.log, name: this.displayName, notice: (text: string, id?: string, about?: string) => this.notice(text, id, about), emit: (type: string, persona: string | null, run: string | null, data: unknown) => this.bus.emitBots(type, persona, run, data), kick: () => this.kick(), deliver: (meta: Meta, body: string) => this.deliver(meta, body) };
-		this.mcpCards = new McpCards({ ...cardEnv, mcp: this.mcp, broker: this.broker, persona: (id) => this.personas.personas.get(id), closing: () => this.closing, held: () => (this.restartHold ? RESTART_HOLD_SAID : undefined) });
+		this.mcpCards = new McpCards({ ...cardEnv, mcp: this.mcp, broker: this.broker, persona: (id) => this.personas.personas.get(id), closing: () => this.closing, held: () => (this.restartHold ? RESTART_HOLD_SAID : undefined), pluginTool: (name) => this.plugins.catalog.get(name) });
 		this.scriptCards = new ScriptCards({ ...cardEnv, limits: this.config, problem: (s) => scriptProblem(this.house.root, s) });
 		this.proposals = new Proposals({ ...cardEnv, tell: (who, text, id) => this.tell(who, text, id), running: (id) => this.queue.isRunning(id), archive: (id) => this.archivePersona(id) });
 		const toolsEnv = pluginEnv(this.house, this.log, this.now, this.host);

@@ -34,11 +34,12 @@ export type McpCard = {
 	/** What the owner approves, and sends back: the call plus the workflow's `updatedAt` when it has one. */
 	hash: string;
 	origin: Origin;
-	/** A call of an api connection (connection_call): `server` is the connection, `tool` its operation. Absent: an MCP call. */
-	via?: "connection";
+	/** A call of an api connection (connection_call): `server` is the connection, `tool` its operation. A plugin's write tool that asks
+	 * (PluginTool.ask): `server` is the plugin, `tool` the tool, `request` the plugin's line. Absent: an MCP call. */
+	via?: "connection" | "plugin";
 	/** For a connection card: a hash of the operation's definition and base URL when the card was made; an edit makes it stale. */
 	def_hash?: string;
-	/** For a connection card: the method and URL template the call goes to, so the owner sees the destination. */
+	/** For a connection card: the method and URL template the call goes to, so the owner sees the destination. For a plugin's: what the plugin says the call does. */
 	request?: string;
 	/** For a call that runs or publishes a workflow, read when the card was made. */
 	details?: WorkflowDetails;
@@ -67,8 +68,8 @@ export function canonical(v: unknown): string {
 	return JSON.stringify(v) ?? "null";
 }
 
-const callKey = (persona: string, server: string, tool: string, args: JsonObject, conn?: { def_hash: string }) =>
-	sha256(conn ? `${persona}|conn:${server}/${tool}|${canonical(args)}|${conn.def_hash}` : `${persona}|${server}/${tool}|${canonical(args)}`);
+const callKey = (persona: string, server: string, tool: string, args: JsonObject, conn?: { def_hash: string }, plugin?: boolean) =>
+	sha256(conn ? `${persona}|conn:${server}/${tool}|${canonical(args)}|${conn.def_hash}` : plugin ? `${persona}|plugin:${server}/${tool}|${canonical(args)}` : `${persona}|${server}/${tool}|${canonical(args)}`);
 export const cardHash = (key: string, details: WorkflowDetails | undefined) => sha256(`${key}|${details?.updatedAt ?? "unknown"}|${details?.version ?? "unknown"}`);
 
 export const isStr = (v: unknown): v is string => typeof v === "string";
@@ -238,7 +239,7 @@ export function askedLine(o: Origin, name: (id: string) => string, ownerId: stri
 
 /** The owner's notice about a new card. */
 export function cardNotice(c: McpCard, name: (id: string) => string, ownerId: string): string {
-	const what = c.details ? ` (workflow "${escapeControls(c.details.name)}")` : c.unknown ? " (the workflow could not be read)" : "";
+	const what = c.details ? ` (workflow "${escapeControls(c.details.name)}")` : c.unknown ? " (the workflow could not be read)" : c.via === "plugin" && c.request ? ` (${escapeControls(c.request)})` : "";
 	return `${name(c.persona)} asks to run ${c.server}/${c.tool}${what}. ${askedLine(c.origin, name, ownerId)} Card ${c.id}; approve or reject it on the Approvals page.`;
 }
 
@@ -282,14 +283,25 @@ export async function requestCard(
 	env: CardEnv,
 	api: HookApi,
 	context: Context,
-	req: { persona: string; run: RunState | undefined; server: string; tool: string; args: JsonObject; connection?: { def_hash: string; request: string }; /** Why the gate asks, for the decision log. */ why?: string },
+	req: {
+		persona: string;
+		run: RunState | undefined;
+		server: string;
+		tool: string;
+		args: JsonObject;
+		connection?: { def_hash: string; request: string };
+		/** A plugin's write tool that asks: `server` is the plugin, and `show` says what the call does. */
+		plugin?: { show(args: JsonObject): Promise<string> };
+		/** Why the gate asks, for the decision log. */
+		why?: string;
+	},
 ): Promise<string> {
 	const decide = (kind: "card" | "refused", reason: string, card?: string) =>
 		recordDecision(env.house, { kind, source: "card", persona: req.persona, run: req.run?.runId ?? "", op: `${req.server}/${req.tool}`, reason, ...(card ? { card } : {}), args: req.args }, env.now());
 	const told = (id: string) => `Not run: ${req.server}/${req.tool} needs ${env.house.owner.name}'s approval, and card ${id} asks for it. End your turn; the result comes back as a message.`;
 	const fixed = await api.memo<{ id: string; asked_at: string }>("mcp-card", { id: `mcp_${ulid(env.now())}`, asked_at: localIso(env.now()) }, context);
 	const pending = readPendingCards(env.house);
-	const key = callKey(req.persona, req.server, req.tool, req.args, req.connection);
+	const key = callKey(req.persona, req.server, req.tool, req.args, req.connection, !!req.plugin);
 	const same = pending.find((c) => c.id === fixed.id || c.key === key);
 	if (same) {
 		decide("card", "the same call already waits on this card", same.id);
@@ -300,8 +312,9 @@ export async function requestCard(
 		decide("refused", `${MAX_PENDING_CARDS} cards of this persona already wait`);
 		return `Not run: ${MAX_PENDING_CARDS} of your calls already wait for ${env.house.owner.name}'s approval. End your turn; ask again after they are answered.`;
 	}
-	// A connection card has no workflow to read: what it shows is the destination and the arguments.
-	const { details, unknown } = req.connection ? {} : env.mcp ? await readDetails(env.mcp, req.server, req.tool, req.args) : { details: undefined, unknown: "MCP is not set up" };
+	// A connection or plugin card has no workflow to read: what it shows is the destination (or the plugin's line) and the arguments.
+	const shows = req.plugin ? await req.plugin.show(req.args) : undefined;
+	const { details, unknown } = req.connection || req.plugin ? {} : env.mcp ? await readDetails(env.mcp, req.server, req.tool, req.args) : { details: undefined, unknown: "MCP is not set up" };
 	const card: McpCard = {
 		id: fixed.id,
 		persona: req.persona,
@@ -315,6 +328,7 @@ export async function requestCard(
 		origin: req.run?.origin ?? { from: "bots", hop: 0, quote: "(no run on record)" },
 		asked_at: fixed.asked_at,
 		...(req.connection ? { via: "connection" as const, def_hash: req.connection.def_hash, request: req.connection.request } : {}),
+		...(req.plugin ? { via: "plugin" as const, request: shows } : {}),
 		...(details ? { details } : {}),
 		...(unknown ? { unknown } : {}),
 	};

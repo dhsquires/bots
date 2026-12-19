@@ -109,14 +109,14 @@ export function toolRows(env: ToggleEnv, id: string, text: string, before: Perso
 		const row: ToolRow = { tool, ...base, ...placeLine, ...(tool === "shell" && env.notHere?.(tool) ? { line: "Runs commands" } : {}), on, can: true, ...(here ? { unavailable: here } : {}), warnings: [], notes: [], confirm: false };
 		const no = (why: string): ToolRow => ({ ...row, can: false, why });
 		// A write plugin tool already on for a persona that keeps one conversation (a hand edit) can never run: the row says so as it does for the same tool off.
-		if (on && !here && given?.effect === "write" && before.session !== "fresh")
+		if (on && !here && given?.effect === "write" && !given.asks && before.session !== "fresh")
 			row.unavailable = `It keeps one conversation from run to run, and ${given.label} acts outside the house, which only a run of a fresh persona may do, so it would never run.`;
 		if (!on) {
 			const gone = env.unavailable(tool);
 			if (gone) return no(gone);
 			if (tool === "browser" && before.session !== "fresh")
 				return no("It keeps one conversation from run to run, and the browser needs a fresh start every run, so a page cannot stay in its conversation. Ask Admin to make it start each run fresh first.");
-			if (given?.effect === "write" && before.session !== "fresh")
+			if (given?.effect === "write" && !given.asks && before.session !== "fresh")
 				return no(`It keeps one conversation from run to run, and ${given.label} acts outside the house, which only a run of a fresh persona may do, so it would never run. Ask Admin to make it start each run fresh first.`);
 		} else {
 			// A plugin's opt-in may hold open work for the persona (a task): its plugin says why it cannot go yet.

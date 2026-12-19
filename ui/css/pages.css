@@ -538,6 +538,7 @@ textarea.app-in { resize: vertical; font-family: var(--mono); font-size: 13px; }
 .msg.house .who { color: var(--muted); }
 .msg.house .who b { color: var(--fg); font-weight: 600; }
 .msg.house .md { color: var(--muted); }
+.msg.house .read-in { font-size: 12.5px; margin-top: 2px; }
 .msg.house.sys { display: block; text-align: center; font-size: 13px; color: var(--faint); margin: 8px 0; }
 .msg.house.sys a { color: inherit; text-decoration: none; }
 .msg.house.sys a:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }

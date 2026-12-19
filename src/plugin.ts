@@ -10,7 +10,7 @@ import type { ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-dura
 import YAML from "yaml";
 import type { Config } from "./config.ts";
 import { imageContent, workImage } from "./images.ts";
-import { PLUGIN_API, type Effect, type Plugin, type PluginCaller, type PluginEnv, type PluginMessage, type PluginOptIn, type PluginPage, type PluginTool } from "./plugin-api.ts";
+import { PLUGIN_API, type Effect, type Plugin, type PluginAsk, type PluginCaller, type PluginEnv, type PluginMessage, type PluginOptIn, type PluginPage, type PluginTool } from "./plugin-api.ts";
 import { CORE_KEYS } from "./config.ts";
 import { flatAssets, type Asset } from "./ui-files.ts";
 import type { Host } from "./platform.ts";
@@ -42,6 +42,10 @@ export type Declared = {
 	gives?: readonly string[];
 	/** A tool an opt-in gives: that opt-in's name. It cannot be named in bots.tools alone. */
 	member?: string;
+	/** A write tool whose refused call becomes an approval card (PluginTool.ask); for an opt-in, every write tool it gives asks. */
+	asks: boolean;
+	/** The tool's own ask (a tool, not an opt-in): its show never throws, its run turns a throw into a failed call. */
+	ask?: PluginAsk;
 };
 export type ToolCatalog = ReadonlyMap<string, Declared>;
 export type PluginLoad = { spec: string; path?: string; /** The real path of the file imported: inside `path`, or where a linked index file leads. */ entry?: string; /** The plugin's `ui` folder, real and inside its own. */ ui?: string; plugin?: Plugin; state: "loaded" | "failed" | "refused"; error?: string };
@@ -87,7 +91,7 @@ export const IMPORT_TIMEOUT_MS = 30_000;
 const COPIED = ["name", "description", "parameters", "replay", "prepareArguments", "outputLimits", "execute"] as const;
 /** Registration keys a plugin may not set: they would take the tool out of the model's and the gate's view. */
 const FORBIDDEN = ["callers", "deferred", "executionMode", "structuredOutputSchema"] as const;
-const TOOL_KEYS = new Set(["tool", "guide", "label", "line", "effect", "taints", "available", "workers", "minTimeoutMs", "warning"]);
+const TOOL_KEYS = new Set(["tool", "guide", "label", "line", "effect", "taints", "available", "workers", "minTimeoutMs", "warning", "ask"]);
 const PLUGIN_KEYS = new Set(["name", "description", "api", "tools", "optIns", "kinds", "headers", "house", "config", "start", "pages", "ui", "apps", "provider"]);
 const OPT_IN_KEYS = new Set(["name", "label", "line", "guide", "tools", "warning"]);
 /** The message kinds the core writes or reads: a plugin's kinds are never one of these. */
@@ -468,7 +472,7 @@ function shapeProblem(t: unknown): string | undefined {
 	if (!t || typeof t !== "object" || Array.isArray(t)) return "a tool must be an object: { tool, guide, label, line }";
 	const e = t as Record<string, unknown>;
 	const unknown = Object.keys(e).filter((k) => !TOOL_KEYS.has(k));
-	if (unknown.length) return `a tool takes tool, guide, label, line, effect, taints, available, workers, minTimeoutMs and warning, not ${unknown.join(", ")}`;
+	if (unknown.length) return `a tool takes tool, guide, label, line, effect, taints, available, workers, minTimeoutMs, warning and ask, not ${unknown.join(", ")}`;
 	const r = e.tool as Record<string, unknown> | undefined;
 	if (!r || typeof r !== "object") return "tool must be the registration (defineTool)";
 	const name = String(r.name);
@@ -488,6 +492,11 @@ function shapeProblem(t: unknown): string | undefined {
 	if (e.available !== undefined && typeof e.available !== "function") return `${name}: available must be a function`;
 	if (e.warning !== undefined && !oneLine(e.warning, 600)) return `${name}: warning must be one plain line of at most 600 characters`;
 	if (e.minTimeoutMs !== undefined && (!Number.isInteger(e.minTimeoutMs) || (e.minTimeoutMs as number) < 1 || (e.minTimeoutMs as number) > DAY_MS)) return `${name}: minTimeoutMs must be a whole number of ms up to 24 hours`;
+	if (e.ask !== undefined) {
+		const a = e.ask as Record<string, unknown> | null;
+		if (!a || typeof a !== "object" || typeof a.show !== "function" || typeof a.run !== "function") return `${name}: ask must be { show(args), run(args, signal) }`;
+		if ((e.effect ?? "write") !== "write") return `${name}: ask is for a tool whose effect is write: a read never needs a card`;
+	}
 	if (e.workers === true && (e.effect ?? "write") === "write") return `${name}: a tool that acts outside the house (effect write, or none declared) cannot be given to workers`;
 	return undefined;
 }
@@ -578,6 +587,8 @@ export function installPlugins(loads: readonly PluginLoad[], env: PluginEnv, res
 					workers: t.workers ?? false,
 					...(t.minTimeoutMs !== undefined ? { minTimeoutMs: t.minTimeoutMs } : {}),
 					...(t.warning !== undefined ? { warning: t.warning } : {}),
+					asks: !!t.ask,
+					...(t.ask ? { ask: safeAsk(t.ask) } : {}),
 					available: () => {
 						try {
 							const why: unknown = available?.call(t);
@@ -636,6 +647,29 @@ export function installPlugins(loads: readonly PluginLoad[], env: PluginEnv, res
 	return out;
 }
 
+/** A plugin's ask as the core calls it: show answers a line even when the plugin's throws, run answers a failed call for a throw. */
+function safeAsk(a: PluginAsk): PluginAsk {
+	return {
+		show: async (args) => {
+			try {
+				const line: unknown = await a.show.call(a, args);
+				return typeof line === "string" && line.trim() ? line.replace(/\s+/g, " ").trim().slice(0, 500) : "The plugin did not say what this call does.";
+			} catch (err) {
+				return `What this call does could not be said: ${firstLine(err)}`;
+			}
+		},
+		run: async (args, signal) => {
+			try {
+				const r: unknown = await a.run.call(a, args, signal);
+				const o = r && typeof r === "object" ? (r as { text?: unknown; isError?: unknown }) : {};
+				return { text: typeof o.text === "string" ? o.text : "The call answered nothing.", isError: o.isError === true };
+			} catch (err) {
+				return { text: `The call failed: ${firstLine(err)}`, isError: true };
+			}
+		},
+	};
+}
+
 /** An opt-in's entry in the catalog: what the Setup page shows and the gate reads, from its tools' own declarations (the widest of them). */
 function optInDeclared(plugin: string, o: PluginOptIn, members: readonly Declared[]): Declared {
 	return {
@@ -648,6 +682,7 @@ function optInDeclared(plugin: string, o: PluginOptIn, members: readonly Declare
 		taints: members.some((m) => m.taints),
 		workers: false,
 		...(o.warning !== undefined ? { warning: o.warning } : {}),
+		asks: members.some((m) => m.effect === "write") && members.every((m) => m.effect !== "write" || m.asks),
 		available: () => members.map((m) => m.available()).find(Boolean),
 		gives: [...o.tools],
 	};

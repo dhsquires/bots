@@ -169,6 +169,35 @@ describe("the thread", () => {
 		expect(strong(".msg.them")).toEqual(["theirs"]);
 	});
 
+	test("another bot's message says which run read it and whether it answered; one no run took yet says nothing", async () => {
+		const s = await shellPage();
+		s.S.feedback = { chief: [] };
+		s.S.personas = [persona({ id: "chief", name: "Chief" }), persona({ id: "knowledge", name: "Knowledge" })];
+		s.S.messages = [
+			{ id: "k1", from: "knowledge", to: "chief", body: "OWUI moved to 0.14.3", kind: "message", created: "2026-11-13T10:00:00" },
+			{ id: "k2", from: "knowledge", to: "chief", body: "Another note", kind: "message", created: "2026-11-13T10:05:00" },
+			{ id: "k3", from: "knowledge", to: "chief", body: "A third", kind: "message", created: "2026-11-13T10:06:00" },
+			{ id: "c1", from: "chief", to: "knowledge", body: "Thanks", kind: "message", run: "R2", created: "2026-11-13T10:07:00" },
+		];
+		s.S.runs = [
+			{ id: "R1", persona: "chief", status: "succeeded", triggers: ["message"], consumed: ["k1"], started: "2026-11-13T10:01:00" },
+			{ id: "R2", persona: "chief", status: "succeeded", triggers: ["message"], consumed: ["k2"], started: "2026-11-13T10:06:30" },
+		];
+		await chat("chief", s);
+		const lines = [...main(s).querySelectorAll(".msg.house .read-in")].map(words);
+		expect(lines).toEqual(["Read in its run · no reply", "Read in its run"]);
+		expect(main(s).querySelector('.read-in a[href*="R1"]')).not.toBeNull();
+		s.S.runs = [{ id: "R3", persona: "chief", status: "running", triggers: ["message"], consumed: ["k3"], started: "2026-11-13T10:08:00" }];
+		await s.draw();
+		expect([...main(s).querySelectorAll(".msg.house .read-in")].map(words)).toEqual(["Reading it now"]);
+		// A full page of newer messages: a reply could be past it, so the line does not claim there was none.
+		const filler = Array.from({ length: 500 }, (_, i) => ({ id: "f" + i, from: "ops", to: "alex", body: "x", kind: "message", created: "2026-11-13T11:00:00" }));
+		s.S.messages = [...filler.slice(0, 499), { id: "k1", from: "knowledge", to: "chief", body: "OWUI moved to 0.14.3", kind: "message", created: "2026-11-13T12:00:00" }];
+		s.S.runs = [{ id: "R1", persona: "chief", status: "succeeded", triggers: ["message"], consumed: ["k1"], started: "2026-11-13T10:01:00" }];
+		await s.draw();
+		expect([...main(s).querySelectorAll(".msg.house .read-in")].map(words)).toEqual(["Read in its run"]);
+	});
+
 	test("a receipt of the persona's own change is one line with Undo; an undone one says so, and a plain notice keeps its look", async () => {
 		const s = await shellPage();
 		s.S.feedback = { ops: [] };

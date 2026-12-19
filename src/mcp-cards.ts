@@ -13,6 +13,7 @@ import { TOKEN, type House, type Meta } from "./house.ts";
 import { entriesGive, type Mcp } from "./mcp.ts";
 import { cap } from "./owner.ts";
 import type { Persona } from "./persona.ts";
+import type { Declared } from "./plugin.ts";
 import { localIso } from "./records.ts";
 import { escapeControls, isObj, truncateBytes } from "./text.ts";
 import { defHash } from "./tools/connections.ts";
@@ -34,6 +35,8 @@ export type McpCardsEnv = {
 	closing(): boolean;
 	/** Why no call is carried out for now (a restart under way), or undefined. */
 	held(): string | undefined;
+	/** What a loaded plugin declares for a tool name (src/plugin.ts), for a plugin card; absent: no plugin card can run. */
+	pluginTool?(name: string): Declared | undefined;
 };
 
 export class McpCards {
@@ -84,6 +87,12 @@ export class McpCards {
 	 * connection card the operation is gone or was edited since the card was made (its hash covers the definition and base URL).
 	 */
 	stale(c: McpCard): string | undefined {
+		if (c.via === "plugin") {
+			const d = this.env.pluginTool?.(c.tool);
+			if (!d || d.plugin !== c.server || !d.ask) return `${c.server}/${c.tool} is not loaded now`;
+			const held = this.env.persona(c.persona)?.tools ?? [];
+			return held.includes(c.tool) || (d.member !== undefined && held.includes(d.member)) ? undefined : `${c.persona} no longer has ${c.tool}`;
+		}
 		if (c.via === "connection") {
 			if (!this.env.persona(c.persona)?.connections[c.server]?.includes(c.tool)) return `${c.persona} no longer has ${c.server}/${c.tool}`;
 			const def = this.env.broker.config.connections.get(c.server);
@@ -147,6 +156,7 @@ export class McpCards {
 		const always = isObj(body.always) ? body.always : undefined;
 		if (body.always !== undefined && !always) return { status: 400, body: { error: "always must be an object with keys" } };
 		if (always && c.unknown) return { status: 400, body: { error: "a call whose workflow could not be read cannot be allowed always" } };
+		if (always && c.via === "plugin") return { status: 400, body: { error: "a plugin's call is approved one at a time; it cannot be allowed always" } };
 		const grantRefused = always ? grantProblem(this.env.house, c, always.keys, always.deny) : undefined;
 		if (grantRefused) return { status: 400, body: { error: grantRefused } };
 		// Held from here: the re-check below waits on the server, and a second answer or the sweep must not get past it.
@@ -200,7 +210,9 @@ export class McpCards {
 				const r =
 					c.via === "connection"
 						? await this.env.broker.callApi(c.server, c.tool, c.args, { persona: c.persona, run: c.run, via: "card", card: c.id, signal: this.abort.signal })
-						: (await this.env.mcp.ensure([c.server]), await this.env.mcp.callDirect(c.server, c.tool, c.args, this.abort.signal, { persona: c.persona, run: c.run, card: c.id, via: "card" }));
+						: c.via === "plugin"
+							? await this.runPlugin(c)
+							: (await this.env.mcp.ensure([c.server]), await this.env.mcp.callDirect(c.server, c.tool, c.args, this.abort.signal, { persona: c.persona, run: c.run, card: c.id, via: "card" }));
 				// Stopping: left started, so the next process says the outcome is unknown.
 				if (this.env.closing()) return;
 				// A call that never reported back may have run: the persona is told to check first.
@@ -216,6 +228,14 @@ export class McpCards {
 		})();
 		this.runs.add(run);
 		void run.finally(() => this.runs.delete(run));
+	}
+
+	/** A plugin card's call, through the tool's own ask (stale() saw it loaded a moment ago). Logged as every plugin call is. */
+	private async runPlugin(c: McpCard): Promise<{ text: string; isError?: boolean; unknown?: boolean }> {
+		const ask = this.env.pluginTool?.(c.tool)?.ask;
+		if (!ask) return { text: `${c.server}/${c.tool} is not loaded now`, isError: true };
+		this.env.log(`EVENT plugin ${c.server}/${c.tool} ${c.persona} ${c.run || "-"} write card ${c.id}`);
+		return ask.run(c.args, this.abort.signal);
 	}
 
 	/**

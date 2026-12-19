@@ -134,7 +134,9 @@ export function toolRiskLines(target: string, before: Persona | undefined, parse
 		if (!d) continue;
 		// Only the card says it: a declared read runs in any run and may still carry what the persona knows out through a URL it fetches. The Setup switch's confirm is for what a tool brings in or warns.
 		if (card && d.effect === "read") out.push(`${t} is declared read, so it runs in any run, unattended ones included: it may still send what ${target} knows to any site it fetches`);
-		if (d.effect === "write")
+		if (d.effect === "write" && d.asks)
+			out.push(`${t} acts outside the house (the plugin ${d.plugin} says so): in a run of a fresh persona that you alone started and that has read nothing from outside it runs at once; anywhere else each call waits for you on a card that shows exactly what it does, and runs once when you approve it. While ${target} holds it, a run you did not start saves nothing itself (its memory notes, skills and schedule changes wait for your Keep), and neither does a run that read text from outside`);
+		else if (d.effect === "write")
 			out.push(`${t} acts outside the house (the plugin ${d.plugin} says so, or says nothing, which counts as the same): it runs only in a run of a persona set to session: fresh that you alone started and that has read nothing from outside, and while ${target} holds it, a run you did not start saves nothing itself (its memory notes, skills and schedule changes wait for your Keep), and neither does a run that read text from outside (a connection, the browser or a tool that brings in text; what an earlier run saved is not counted)`);
 		if (d.taints) out.push(`${t} brings in text from outside (the plugin ${d.plugin} says so), which enters ${target}'s conversation as data${parsed.session === "fresh" ? "" : `; ${target} keeps one conversation from run to run, so that text stays in it`}`);
 		if (d.warning) out.push(d.warning);
@@ -283,7 +285,7 @@ export function check(
 	}
 	// A tool that acts outside the house runs only in a run of a fresh persona, so a card must not hand it to one that keeps one conversation (the browser's rule).
 	if (parsed.session !== "fresh") {
-		const stuck = parsed.tools.find((t) => mcpCheck.catalog?.get(t)?.effect === "write" && (added.includes(t) || before?.session === "fresh"));
+		const stuck = parsed.tools.find((t) => mcpCheck.catalog?.get(t)?.effect === "write" && !mcpCheck.catalog?.get(t)?.asks && (added.includes(t) || before?.session === "fresh"));
 		if (stuck) throw new Error(`bots.tools: ${stuck} acts outside the house, and it runs only in a persona set to session: fresh; ${target} keeps one conversation from run to run, so it would never run. Make ${target} start each run fresh first`);
 	}
 	// A card must not promise a shell or a build that cannot run here (the same rule as the Setup switch). One a persona already holds may stay.

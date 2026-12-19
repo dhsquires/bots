@@ -119,17 +119,22 @@ export default plugin;
 - `minTimeoutMs`: the shortest `bots.timeout` its calls need; Admin's catalogue and the Setup page say so.
 - `available()`: why it cannot run on this computer now (a program that is not installed), or undefined. It is read each time, so installing a program needs no restart.
 - `warning`: one static sentence the Admin card and the Setup switch add after the core's own.
+- `ask` (API 17), for a `write` tool only: `{show(args), run(args, signal)}`. Where the core would refuse the call, it puts it on an approval card instead ([Asking on a card](#asking-on-a-card)).
 
 Bots cannot check a declaration. It believes the plugin.
 
 ### What the core does with them
 
-- A `write` tool runs only in a `session: fresh` persona's run that the owner alone started and in which nothing from outside has come back. Anywhere else the call is refused and the persona is told to ask the owner. There is no approval card for a plugin tool yet. Setup does not turn one on for a persona that keeps one conversation from run to run (`session: continuous`, the default), and a proposal for it is refused, because the gate would never run it.
+- A `write` tool runs only in a `session: fresh` persona's run that the owner alone started and in which nothing from outside has come back. Anywhere else the call is refused and the persona is told to ask the owner, unless the tool declares `ask`: then it makes a card. Setup does not turn on a write tool without `ask` for a persona that keeps one conversation from run to run (`session: continuous`, the default), and a proposal for it is refused, because the gate would never run it; one with `ask` may go on any persona.
 - What marks a run tainted is a connection's answer (`connection_call`, a connection's MCP server, a shell command a connection answered), the browser, and a plugin tool that declares `taints`. Nothing else does: the results of an mcp.json server, the shell's network output and a tool with `taints: false` (`kb_search`) leave a run unmarked, and text saved to memory in an earlier run is not counted, so a later run that loads it is not tainted by it.
 - A tool that `taints` marks its run tainted before it runs. In that run a later plugin write is refused (not carded), a connection write or a gated call to a connection's MCP server needs a card, and a container shell reaches only its listed hosts. A persona that holds a `write` plugin tool also saves nothing itself in a tainted run: a memory note, a skill or a schedule change it makes is held for the owner's Keep ([Held notes](connections.md#held-notes), [Held skill and schedule changes](connections.md#held-skill-and-schedule-changes)), and a memory rewrite is refused with a sentence that says why. For a persona that holds none, `taints` does not stop saves: only a browsed run does.
 - A persona that holds any tool in `bots.tools` that is not a core opt-in and not a declared `read` saves nothing itself in a run the owner did not start: its memory notes, skill changes and schedule changes there wait for the owner's Keep, and its `bots_ask` there keeps no line in memory, unless the owner keeps its notes without asking (which covers notes only). A tool that declares nothing, one whose plugin did not load and a name nothing gives all count. This fails closed.
 - The card and the Setup switch always print the core's sentences for a write and for outside text, then the plugin's `warning`. The card also says of every tool declared `read` that it may still send what the persona knows to any site it fetches. A plugin cannot take a core sentence away.
 - Every call is logged: `EVENT plugin <plugin>/<tool> <persona or worker> <run> <effect>[ taints]`.
+
+### Asking on a card
+
+A `write` tool that declares `ask` is carded where it would otherwise be refused: a run the owner did not start alone, a continuous session, or a run that read outside text. The card is the same kind as a gated MCP call's (`runs/proposals/mcp/pending/<id>.json`, `via: "plugin"`, `server` the plugin, `tool` the tool): it shows the line `show(args)` returns, read when the card is made (what the call will do, in the owner's terms: where it goes, what it sends), then the exact arguments. The persona is told to end its turn. Run it calls `run(args, signal)` once, outside any run, after the answer is on disk; a crash during it reports the outcome unknown and never runs it again. The persona hears every outcome as an `mcp-result` message, the owner hears of a failure, and Refuse tells the persona the reason. A card goes stale, and runs nothing, when the plugin is no longer loaded or the persona no longer holds the tool. There is no Always allow for a plugin's card: each call is answered on its own. In a fresh run the owner alone started that read nothing from outside, the tool's own `execute` runs at once, as for any write. A `show` that throws, or returns nothing, puts a line on the card that says so; a `run` that throws is a failed call. The [herdr](herdr.md) plugin is the example.
 
 ### Unavailable is not missing
 
@@ -291,6 +296,7 @@ A plugin that declares `apps: true` (and has a `start`) adds apps to connections
 - 14: `src/plugin-util.ts`, the core's helpers a plugin of this repo imports ([The helpers](#the-helpers)).
 - 15: `Panel` in the page SDK, a side panel over the page.
 - 16: `headers`, old message headers a plugin reads as its own messages.
+- 17: a tool's `ask`, an approval card for a write the core would refuse.
 
 A change that would break a plugin written for an earlier version (a field removed or changed in meaning) is named in the release's notes and in [Known Issues](known-issues.md) before it ships; the version only ever adds.
 

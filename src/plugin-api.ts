@@ -33,8 +33,9 @@ export type Effect = "read" | "write";
  * 13: what a day in the house made and what waits on the owner: PluginRunRecord.summary, build and browsed, PluginPersona.capped and muted, HouseEnv.waiting
  * and HouseEnv.reports, and the HouseHooks.report that answers it. 14: src/plugin-util.ts, the core's helpers a plugin of this repo imports.
  * 15: Panel in the page SDK. 16: Plugin.headers, a header its messages carried before they were a plugin's, read as its plugin message.
+ * 17: PluginTool.ask, a write tool whose call the core puts on an approval card where it would refuse it.
  */
-export const PLUGIN_API = 16;
+export const PLUGIN_API = 17;
 
 /** The run a call is in: its id, its deadline, the ids of the messages it holds, and its hop (how many hands the work passed through). */
 export type PluginRun = { readonly id: string; readonly deadline: number; readonly messages: readonly string[]; readonly hop: number };
@@ -99,6 +100,20 @@ export type PluginTool = {
 	readonly minTimeoutMs?: number;
 	/** One static sentence the Admin card and the Setup switch add before the tool is turned on, after the ones the core says from the declarations. */
 	readonly warning?: string;
+	/**
+	 * API 17, for a write tool only: where the core would refuse a call (a run the owner did not start alone, a continuous session, or one that read
+	 * outside text), it makes an approval card instead, and the owner's Run it makes exactly that call once, through `run`, outside any run; the
+	 * persona hears the outcome as a message. A run that is free to write calls `execute` as before.
+	 */
+	readonly ask?: PluginAsk;
+};
+
+/** How a write tool's call is put to the owner (PluginTool.ask). */
+export type PluginAsk = {
+	/** One plain line the card shows above the arguments: what the call will do, in the owner's terms (where it goes, what it sends). Read when the card is made; a throw shows that it could not be said. */
+	show(args: Record<string, unknown>): string | Promise<string>;
+	/** Makes the approved call, once. A throw, or isError, is a failed call; the owner hears of a failure, the persona of every outcome. */
+	run(args: Record<string, unknown>, signal: AbortSignal): Promise<{ readonly text: string; readonly isError?: boolean }>;
 };
 
 /**
