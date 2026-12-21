@@ -35,8 +35,9 @@ export type Effect = "read" | "write";
  * 15: Panel in the page SDK. 16: Plugin.headers, a header its messages carried before they were a plugin's, read as its plugin message.
  * 17: PluginTool.ask, a write tool whose call the core puts on an approval card where it would refuse it.
  * 18: protected paths, plugin-managed read opt-ins and HouseHooks.forget.
+ * 19: plugin-managed writes through the gate and the requesting persona on approved calls.
  */
-export const PLUGIN_API = 18;
+export const PLUGIN_API = 19;
 
 /** The run a call is in: its id, its deadline, the ids of the messages it holds, and its hop (how many hands the work passed through). */
 export type PluginRun = { readonly id: string; readonly deadline: number; readonly messages: readonly string[]; readonly hop: number };
@@ -114,7 +115,7 @@ export type PluginAsk = {
 	/** One plain line the card shows above the arguments: what the call will do, in the owner's terms (where it goes, what it sends). Read when the card is made; a throw shows that it could not be said. */
 	show(args: Record<string, unknown>): string | Promise<string>;
 	/** Makes the approved call, once. A throw, or isError, is a failed call; the owner hears of a failure, the persona of every outcome. */
-	run(args: Record<string, unknown>, signal: AbortSignal): Promise<{ readonly text: string; readonly isError?: boolean }>;
+	run(args: Record<string, unknown>, signal: AbortSignal, persona?: string): Promise<{ readonly text: string; readonly isError?: boolean }>;
 };
 
 /**
@@ -421,9 +422,9 @@ export type PluginOptIn = {
 	readonly guide: string;
 	/** Names of this plugin's tools (from tools()) that naming it gives. */
 	readonly tools: readonly string[];
-	/** API 18. The owner opts in through the plugin instead of persona.md. Read tools only. Includes Admin, never workers.
-	 * Return true only for a current grant. Recheck authorization in the tool itself. */
-	granted?(env: PluginEnv, persona: string): boolean;
+	/** API 18. The owner opts in through the plugin instead of persona.md. Includes Admin, never workers.
+	 * True offers the reads. API 19: "write" also offers writes (each needs ask). Recheck each resource in execute and ask.run. */
+	granted?(env: PluginEnv, persona: string): boolean | "write";
 	/** One static sentence the Setup switch adds before it is turned on. */
 	readonly warning?: string;
 };

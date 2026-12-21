@@ -40,7 +40,7 @@ export type Declared = {
 	available(): string | undefined;
 	/** An opt-in: the tools naming it gives (PluginOptIn). */
 	gives?: readonly string[];
-	granted?(persona: string): boolean;
+	granted?(persona: string): boolean | "write";
 	/** A tool an opt-in gives: that opt-in's name. It cannot be named in bots.tools alone. */
 	member?: string;
 	/** A write tool whose refused call becomes an approval card (PluginTool.ask); for an opt-in, every write tool it gives asks. */
@@ -627,13 +627,15 @@ export function installPlugins(loads: readonly PluginLoad[], env: PluginEnv, res
 			for (const m of members) m.declared.member = o.name;
 			const declared = optInDeclared(plugin.name, o, members.map((m) => m.declared));
 			if (o.granted) {
-				if (declared.effect !== "read") {
-					groupProblem = `opt-in ${o.name}: a managed opt-in can only grant reads`;
+				if (declared.effect === "write" && !declared.asks) {
+					groupProblem = `opt-in ${o.name}: a managed write needs ask`;
 					break;
 				}
 				declared.granted = (id) => {
-					try { return o.granted!(env, id) === true; }
-					catch { return false; }
+					try {
+						const access = o.granted!(env, id);
+						return access === "write" ? access : access === true;
+					} catch { return false; }
 				};
 			}
 			groups.push({ name: o.name, declared });
@@ -682,9 +684,9 @@ function safeAsk(a: PluginAsk): PluginAsk {
 				return `What this call does could not be said: ${firstLine(err)}`;
 			}
 		},
-		run: async (args, signal) => {
+		run: async (args, signal, persona) => {
 			try {
-				const r: unknown = await a.run.call(a, args, signal);
+				const r: unknown = await a.run.call(a, args, signal, persona);
 				const o = r && typeof r === "object" ? (r as { text?: unknown; isError?: unknown }) : {};
 				return { text: typeof o.text === "string" ? o.text : "The call answered nothing.", isError: o.isError === true };
 			} catch (err) {

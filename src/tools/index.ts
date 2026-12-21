@@ -15,6 +15,7 @@ import { CALL_CHECKS_PER_RUN, checkCall } from "../call-check.ts";
 import { roomAt, SAVE_TOOLS, stopFor, type Budget } from "../budget.ts";
 import { calibrationOf, noteText, noted, planClear, readClass, sizeOf, type ClearView } from "../clear.ts";
 import { ADMIN, CORE_OPT_INS, effectiveRunsOn, type Persona } from "../persona.ts";
+import { grantedTools, holdsPluginWrite } from "../plugin-grants.ts";
 import type { Declared, Reserved } from "../plugin.ts";
 import { loadOwn } from "../own-schedule.ts";
 import { readSettings } from "../workspace-settings.ts";
@@ -204,7 +205,7 @@ export function botsExtension(env: AdminEnv) {
 		if (conv.kind === "worker") return [...FILE_TOOLS, ...named(persona.workers?.tools ?? []).filter(workerMay)];
 		if (conv.kind !== "persona") return [];
 		// The owner opted in on the plugin's page. Only the group's own tools, never a worker or an unrelated plugin.
-		const granted = [...(env.plugins?.catalog.values() ?? [])].flatMap((d) => d.granted?.(persona.id) ? [...(d.gives ?? [])] : []);
+		const granted = grantedTools(env.plugins?.catalog, persona.id);
 		if (persona.id === ADMIN) return [...HOUSE_TOOLS, ...SURFACE_TOOLS, ...DISPLAY_TOOLS, ...optIn([...ADMIN_TOOLS]), "read_file", "list_files", ...granted];
 		return [
 			...HOUSE_TOOLS,
@@ -342,7 +343,7 @@ export function botsExtension(env: AdminEnv) {
 						// What a run read from outside (a connection, the browser, a plugin tool that brings in text) could later steer a tool that acts outside the house:
 						// a persona that holds one saves nothing in that run, as in a browsed one. Text saved by an earlier run, which was not marked, is not counted.
 						// A skill or schedule change is held by its tool too (src/held-saves.ts), as a note is.
-						if (run?.tainted === true && SAVED.includes(call.name) && !HELD.includes(call.name) && persona.tools.some((t) => env.plugins?.catalog.get(t)?.effect === "write"))
+						if (run?.tainted === true && SAVED.includes(call.name) && !HELD.includes(call.name) && holdsPluginWrite(env.plugins?.catalog, persona))
 							return { block: `Not saved: this run read text from outside, and ${persona.id} holds a tool that acts outside the house, so what it saved could later steer that tool. Finish the task without saving, and say what is worth keeping in your answer.` };
 						// A standing grant the owner made from a card (src/grants.ts) lets a gated call run without one, in any run but one that opened a web page.
 						// Past its hourly cap the call asks on a card again, with the reason told to the persona after the card's words.

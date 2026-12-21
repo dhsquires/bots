@@ -90,7 +90,10 @@ export class McpCards {
 		if (c.via === "plugin") {
 			const d = this.env.pluginTool?.(c.tool);
 			if (!d || d.plugin !== c.server || !d.ask) return `${c.server}/${c.tool} is not loaded now`;
-			const held = this.env.persona(c.persona)?.tools ?? [];
+			const persona = this.env.persona(c.persona);
+			const group = d.member ? this.env.pluginTool?.(d.member) : undefined;
+			if (group?.granted) return persona && group.gives?.includes(c.tool) && group.granted(c.persona) === "write" ? undefined : `${c.persona} no longer has ${c.tool}`;
+			const held = persona?.tools ?? [];
 			return held.includes(c.tool) || (d.member !== undefined && held.includes(d.member)) ? undefined : `${c.persona} no longer has ${c.tool}`;
 		}
 		if (c.via === "connection") {
@@ -235,7 +238,7 @@ export class McpCards {
 		const ask = this.env.pluginTool?.(c.tool)?.ask;
 		if (!ask) return { text: `${c.server}/${c.tool} is not loaded now`, isError: true };
 		this.env.log(`EVENT plugin ${c.server}/${c.tool} ${c.persona} ${c.run || "-"} write card ${c.id}`);
-		return ask.run(c.args, this.abort.signal);
+		return ask.run(c.args, this.abort.signal, c.persona);
 	}
 
 	/**

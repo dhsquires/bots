@@ -123,6 +123,7 @@ import { processLog } from "./log.ts";
 import { CONTEXT_FULL, CONTEXT_PARTIAL, REPORTED, pluginRuns, reportedFailure, clearedIn, contextStopped, cutResults, days, failureNotice, interruptOrphansOnce, keptWork, lastText, patchRecord, readRecord as readRunRecord, recordDate, recordPath, givenUpRecord, senderTail, localDate, localIso, readDay, runEntries, runningRecord, settle, summarize, toolCalls, writeRecord, type RunRecord } from "./records.ts";
 import { compactionMarker, toTranscript, type TxMessage } from "./transcript.ts";
 import { botsExtension, reservedNames } from "./tools/index.ts";
+import { hasManagedWrite } from "./plugin-grants.ts";
 import { claimable, claimRefusal, installPlugins, loadPlugins, pluginEnv, pluginNotices, pluginProblem, pluginSpecs, readBundledHeaders, startRefusal, unloadedRefusal, type Installed, type PluginLoad } from "./plugin.ts";
 import type { PluginPersonaState, PluginWaiting, ServiceEnv } from "./plugin-api.ts";
 import { clearPluginPaths, setPluginPaths, shellPathProblem, within } from "./shell-box.ts";
@@ -614,7 +615,7 @@ export class Runtime {
 		// The folder, and the folder a linked index file leads to: both are code that runs as the owner at the next start.
 		this.pluginDirs = this.plugins.report.flatMap((r) => (r.path ? [r.path, ...(r.entry && !within(r.entry, r.path) ? [path.dirname(r.entry)] : [])] : []));
 		setPluginPaths(this.house.root, this.pluginDirs);
-		this.gate = gate(() => conns, (t) => this.plugins.catalog.get(t)?.effect);
+		this.gate = gate(() => conns, (t) => this.plugins.catalog.get(t)?.effect, (id) => hasManagedWrite(this.plugins.catalog, id));
 		this.proxy = new ConnectionProxy(this.broker, this.log, (d) => recordDecision(this.house, d, this.now()));
 		this.browsers = new Browsers({ root: this.house.root, owner: this.house.owner, log: this.log, ...opts.browser });
 		this.boxes = new ShellBoxes({ root: this.house.root, log: this.log, notice: (text, id, about) => this.notice(text, id, about), name: (id) => this.displayName(id), ...opts.container });

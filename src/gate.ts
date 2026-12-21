@@ -47,13 +47,13 @@ export type Classifier = {
 };
 
 /** What the gate reads of a persona: its MCP entries, its connection grants and its `bots.tools`. A Persona has them all. */
-export type Held = { readonly mcp: readonly string[]; readonly connections: Readonly<Record<string, readonly string[]>>; readonly tools: readonly string[] };
+export type Held = { readonly id?: string; readonly mcp: readonly string[]; readonly connections: Readonly<Record<string, readonly string[]>>; readonly tools: readonly string[] };
 
 /**
  * `effectOf` is what an installed plugin declares for a tool name (src/plugin.ts), or undefined when none gives it. Without it no plugin is
  * installed, so every tool that is not a core opt-in is gated: it fails closed.
  */
-export function gate(connections?: () => Pick<ConnectionsConfig, "connections"> | undefined, effectOf?: (tool: string) => Effect | undefined): Classifier {
+export function gate(connections?: () => Pick<ConnectionsConfig, "connections"> | undefined, effectOf?: (tool: string) => Effect | undefined, managedWrite?: (id: string) => boolean): Classifier {
 	/** Read on each call, so a definition added or removed while running is seen at once. */
 	const defsNow = () => connections?.()?.connections;
 	const isGated = (server: string, tool: string): boolean => {
@@ -70,6 +70,7 @@ export function gate(connections?: () => Pick<ConnectionsConfig, "connections"> 
 		isWrite,
 		isConnection: (name) => defsNow()?.get(name)?.type === "mcp",
 		holdsGated: (held) =>
+			(!!held.id && managedWrite?.(held.id) === true) ||
 			held.mcp.some((e) => {
 				const [server, tool] = e.split("/");
 				return tool === undefined || isGated(server, tool);
