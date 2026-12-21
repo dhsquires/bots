@@ -6,7 +6,6 @@
 // writes the file and restarts bots. Every question the server can answer is answered by the server; this page only asks and shows the answer.
 // The page's own state (the open form, a plugin being added, an apply on its way, an update, a check) lives in SettingsMain, which stays
 // mounted while Settings is open, and reaches its sections through a context.
-import { LocalFiles } from "../ui/LocalFiles.tsx";
 import { createContext, useContext, useEffect, useReducer, useRef, type ReactNode } from "react";
 import { api, appsTabHref, appsTabOf, appsTabs, appsTabSection, clock, hue, kTokens, loadSettings, OWN_VIEW_TABS, route, S, settingsTabs, usdWords, useWords, who, type Route } from "../lib/index.ts";
 import { AppsSection, PluginAppsSection } from "../apps/Apps.tsx";
@@ -487,7 +486,7 @@ export function SettingsMain() {
 	else page = (
 		<>
 			{top}
-			<p className="set-lede">Changes to bots.yaml wait at the top of this page until you apply them.</p>
+			<p className="set-lede">A change waits at the top of this page until you apply it. Everything else lives in bots.yaml in your house folder.</p>
 			<TabBody tab={tab} d={d} e={e} />
 		</>
 	);
@@ -499,7 +498,7 @@ function TabBody({ tab, d, e }: { tab: string; d: Json; e: Json }) {
 	const pluginCards = (where: string) => placed(where).map((p: Json) => <CardOf key={p.plugin} label={cap(p.plugin)}><PluginSettings e={e} p={p} /></CardOf>);
 	if (tab === "model") return <><CardOf label="Model"><ModelSection m={d.model} e={e} /></CardOf><CardOf label="Tokens used"><UseSection /></CardOf>{pluginCards("model")}</>;
 	if (tab === "plugins") return <PluginsSection p={d.plugins} e={e} />;
-	if (tab === "system") return <>{e ? <CardOf label="Who can open this page"><AccessSection e={e} /></CardOf> : null}<CardOf label="Devices"><DevicesSection /></CardOf><LocalFiles persona={null} /><CardOf label="Updates"><UpdatesSection d={d} /></CardOf><CardOf label="Notifications"><PushSection /></CardOf><CardOf label="This computer"><ComputerSection c={d.computer} /></CardOf></>;
+	if (tab === "system") return <>{e ? <CardOf label="Who can open this page"><AccessSection e={e} /></CardOf> : null}<CardOf label="Devices"><DevicesSection /></CardOf><CardOf label="Updates"><UpdatesSection d={d} /></CardOf><CardOf label="Notifications"><PushSection /></CardOf><CardOf label="This computer"><ComputerSection c={d.computer} /></CardOf></>;
 	if (e && e.fields) return <><CardOf label="You"><YouSection e={e} /></CardOf><CardOf label="Limits"><LimitsSection e={e} /></CardOf>{pluginCards("general")}</>;
 	return <p className="setup-note">{"These settings could not be read: " + plainReason(e && e.why_not)}</p>;
 }

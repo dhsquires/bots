@@ -1,7 +1,6 @@
 // The Tools tab of a persona's Setup: its tool switches, where its shell works, its browser, its workspace, and the apps and MCP servers it holds.
 // A switch shows what the server says and is never flipped by the click itself: a tool with a sentence to read opens a confirmation under its
 // row, and the rest send at once. Every answer is read back from the server.
-import { LocalFiles } from "../ui/LocalFiles.tsx";
 import { useState, type ReactNode } from "react";
 import { ago, api, focusOnRender, load, loadSetup, opened, plural, S, who } from "../lib/index.ts";
 import { AppPanel } from "../apps/Apps.tsx";
@@ -473,7 +472,6 @@ export function ToolsTab({ id, p, c }: { id: string; p: SetupPersona; c: SetupDa
 				{c && c.tools ? <ToolsSection id={id} c={c as SetupData & { tools: NonNullable<SetupData["tools"]> }} /> : <Row k="Tools">{toolsText}{c && c.mcp_deferred ? <Sub>Finds its MCP tools with a search rather than holding them all</Sub> : null}</Row>}
 				{p.bots.workers ? <Row k="Helpers">{"Can start " + plural(p.bots.workers.daily, "helper") + " a day"}</Row> : null}
 			</Card>
-			<LocalFiles key={id} persona={id} />
 			{c && (c.browser || c.runs_on) ? (
 				<Card title="Where it works">
 					{c.runs_on ? <RunsOnRow id={id} r={c.runs_on} /> : null}

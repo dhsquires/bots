@@ -1,6 +1,6 @@
 // File tools over work/, the shared folder, through confine(): personas read all of work/ and write all of it except
 // work/workers/ (a worker's folder is its own); a worker reads all of work/ and writes only work/workers/<id>/. The
-// admin conversation gets read_file and list_files only. /local is a separate, read-only list of owner grants, never available to workers.
+// admin conversation gets read_file and list_files only.
 import fs from "node:fs";
 import path from "node:path";
 import type { Context } from "@earendil-works/chord/context";
@@ -8,9 +8,7 @@ import { defineTool, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import { confine, listConfined, openConfined, readConfined, writeConfined } from "../house.ts";
 import { escapeControls, HIDDEN } from "../text.ts";
-import { localPaths, openGranted } from "../local-files.ts";
-import { taint } from "./connections.ts";
-import { caller, personaOf, text, type ToolEnv } from "./common.ts";
+import { caller, text, type ToolEnv } from "./common.ts";
 
 export const MAX_FILE = 256 * 1024;
 /** What a worker is told about its report, here and in its prompts. */
@@ -50,10 +48,7 @@ function readText(env: ToolEnv, shown: string): string {
  * UTF-8 character moves on to the next one; an end inside one stops before it, so the cursor is always a character boundary.
  */
 export function readFrom(env: ToolEnv, shown: string, from: number): string {
-	return readOpened(openConfined(env.house, shown), shown, from);
-}
-
-function readOpened({ fd, st }: ReturnType<typeof openConfined>, shown: string, from: number): string {
+	const { fd, st } = openConfined(env.house, shown);
 	try {
 		if (from >= st.size) return `(${shown} has ${st.size} bytes; nothing from byte ${from}.)`;
 		const buf = Buffer.alloc(Math.min(MAX_FILE, st.size - from) + 4);
@@ -92,11 +87,6 @@ export function fileTools(env: ToolEnv) {
 		}),
 		replay: "safe",
 		execute: async ({ path: rel, from }, api, context) => {
-			if (rel.startsWith("/local/")) {
-				const c = await caller(api, context);
-				if (c.run) await taint(api as never, context);
-				return text(readOpened(openGranted(env.house, personaOf(c), rel), rel, from ?? 0));
-			}
 			const { shown } = await resolve(env, api, context, rel, false);
 			if (from === undefined && openSize(env, shown) <= MAX_FILE) return text(readText(env, shown));
 			return text(readFrom(env, shown, from ?? 0));
@@ -166,10 +156,6 @@ export function fileTools(env: ToolEnv) {
 		parameters: obj({ path: opt(str({ description: "A folder inside work/; empty for work/." })) }),
 		replay: "safe",
 		execute: async ({ path: rel }, api, context) => {
-			if (rel === "/local" || rel === "/local/") {
-				const c = await caller(api, context);
-				return text(localPaths(env.house, personaOf(c)).join("\n") || "No local files are granted.");
-			}
 			const work = fs.realpathSync(path.join(env.house.root, "work"));
 			const { rel: inside, shown } = rel && rel.replace(/^work\/?/i, "").trim() ? await resolve(env, api, context, rel, false) : { rel: "", shown: "work/" };
 			const entries = inside ? listConfined(env.house, shown) : fs.readdirSync(work, { withFileTypes: true });

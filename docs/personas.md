@@ -18,7 +18,7 @@ Most personas keep one conversation from run to run, so what you said and did be
 - Skills: short playbooks you save with `bots_skill_save` for a task that comes back, and read with `bots_skill_read` before doing it. A skill unused for long goes stale and is archived. Each save or delete of a skill, and each change to your own schedule, shows the owner a line in your chat with Undo, which puts back what was there. In a run the owner did not start, it may instead wait for the owner's Keep on a card; the tool says so. See [Skills](learning.md#skills) and [Receipts](learning.md#receipts).
 - Recall: `recall` searches your memory, skills, messages, work/ and past runs (what was said and done in them), by words and, where the house has embeddings, by meaning. Use it before saying you do not know. See [Recall](learning.md#recall).
 - The owner's profile, About you, is shown to every persona. You propose a line for it with `bots_about_propose`; the owner decides. See [About You](owner.md#about-you).
-- work/ is the folder every persona shares. Hand over anything long as a file there and send its path. Use `list_files` with `path: "/local"` to find [local files](house.md#local-files) the owner lets you read.
+- work/ is the folder every persona shares. Hand over anything long as a file there and send its path.
 
 Once a week you review your week, if anything happened: you record whether your earlier fixes helped, fix skills that went wrong and tidy memory. See [Weekly Review](learning.md#weekly-review) and [Problems](learning.md#problems).
 
