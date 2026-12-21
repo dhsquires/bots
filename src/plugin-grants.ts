@@ -7,7 +7,8 @@ export function grantedTools(catalog: ToolCatalog | undefined, id: string) {
 		const access = group.granted?.(id);
 		if (!access) continue;
 		for (const name of group.gives ?? []) {
-			if (access === "write" || catalog?.get(name)?.effect === "read") tools.push(name);
+			const tool = catalog?.get(name);
+			if (access === "write" || tool?.effect === "read" || tool?.ask?.review) tools.push(name);
 		}
 	}
 	return tools;

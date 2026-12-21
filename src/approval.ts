@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { HookApi, JsonObject } from "@earendil-works/pi-durable";
+import type { PluginReview } from "./plugin-api.ts";
 import type { RunState } from "./docs.ts";
 import type { Origin } from "./gate.ts";
 import { ulid, type House } from "./house.ts";
@@ -41,6 +42,8 @@ export type McpCard = {
 	def_hash?: string;
 	/** For a connection card: the method and URL template the call goes to, so the owner sees the destination. For a plugin's: what the plugin says the call does. */
 	request?: string;
+	/** A mandatory plugin review. The version is private to the plugin and never part of the model's arguments. */
+	review?: Pick<PluginReview, "version" | "confirm">;
 	/** For a call that runs or publishes a workflow, read when the card was made. */
 	details?: WorkflowDetails;
 	/** Why the details could not be read: the card can be approved only as an explicit unknown. */
@@ -85,6 +88,7 @@ export function isOrigin(o: unknown): o is Origin {
 export function isMcpCard(c: unknown): c is McpCard {
 	if (!isObj(c)) return false;
 	if (!isStr(c.id) || !isStr(c.persona) || !isStr(c.run) || !isStr(c.server) || !isStr(c.tool) || !isStr(c.key) || !isStr(c.hash) || !isStr(c.asked_at)) return false;
+	if (c.review !== undefined && (c.via !== "plugin" || !isObj(c.review) || typeof c.review.version !== "string" || typeof c.review.confirm !== "string")) return false;
 	if (!isObj(c.args) || !isOrigin(c.origin) || !optStr(c.via) || !optStr(c.request) || !optStr(c.unknown) || !optStr(c.def_hash) || !optStr(c.approved_at)) return false;
 	const d = c.details;
 	if (d !== undefined && (!isObj(d) || !isStr(d.name) || !isStrs(d.nodes) || !isStr(d.updatedAt) || !optStr(d.version))) return false;
@@ -191,6 +195,7 @@ export const cardJson = (c: McpCard, name: (id: string) => string, ownerId: stri
 	kind: "mcp",
 	via: c.via ?? null,
 	request: c.request ? escapeControls(c.request) : null,
+	...(c.review ? { confirm: c.review.confirm } : {}),
 	id: c.id,
 	persona: c.persona,
 	run: c.run,
@@ -291,7 +296,7 @@ export async function requestCard(
 		args: JsonObject;
 		connection?: { def_hash: string; request: string };
 		/** A plugin's write tool that asks: `server` is the plugin, and `show` says what the call does. */
-		plugin?: { show(args: JsonObject): Promise<string> };
+		plugin?: { show(args: JsonObject): Promise<string>; review?: PluginReview };
 		/** Why the gate asks, for the decision log. */
 		why?: string;
 	},
@@ -301,7 +306,9 @@ export async function requestCard(
 	const told = (id: string) => `Not run: ${req.server}/${req.tool} needs ${env.house.owner.name}'s approval, and card ${id} asks for it. End your turn; the result comes back as a message.`;
 	const fixed = await api.memo<{ id: string; asked_at: string }>("mcp-card", { id: `mcp_${ulid(env.now())}`, asked_at: localIso(env.now()) }, context);
 	const pending = readPendingCards(env.house);
-	const key = callKey(req.persona, req.server, req.tool, req.args, req.connection, !!req.plugin);
+	const review = req.plugin?.review;
+	const call = callKey(req.persona, req.server, req.tool, req.args, req.connection, !!req.plugin);
+	const key = review ? sha256(JSON.stringify([call, review.version, review.summary, review.confirm])) : call;
 	const same = pending.find((c) => c.id === fixed.id || c.key === key);
 	if (same) {
 		decide("card", "the same call already waits on this card", same.id);
@@ -313,7 +320,7 @@ export async function requestCard(
 		return `Not run: ${MAX_PENDING_CARDS} of your calls already wait for ${env.house.owner.name}'s approval. End your turn; ask again after they are answered.`;
 	}
 	// A connection or plugin card has no workflow to read: what it shows is the destination (or the plugin's line) and the arguments.
-	const shows = req.plugin ? await req.plugin.show(req.args) : undefined;
+	const shows = review?.summary ?? (req.plugin ? await req.plugin.show(req.args) : undefined);
 	const { details, unknown } = req.connection || req.plugin ? {} : env.mcp ? await readDetails(env.mcp, req.server, req.tool, req.args) : { details: undefined, unknown: "MCP is not set up" };
 	const card: McpCard = {
 		id: fixed.id,
@@ -329,6 +336,7 @@ export async function requestCard(
 		asked_at: fixed.asked_at,
 		...(req.connection ? { via: "connection" as const, def_hash: req.connection.def_hash, request: req.connection.request } : {}),
 		...(req.plugin ? { via: "plugin" as const, request: shows } : {}),
+		...(review ? { review: { version: review.version, confirm: review.confirm } } : {}),
 		...(details ? { details } : {}),
 		...(unknown ? { unknown } : {}),
 	};

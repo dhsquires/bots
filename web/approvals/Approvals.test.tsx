@@ -412,6 +412,18 @@ describe("Always allow and the grants", () => {
 		expect(posts(p.s)[0].body).toEqual({ decision: "once", hash: "h1", unknown: true });
 	});
 
+	test("a mandatory review labels the approval with the action and keeps refusal available", async () => {
+		const p = await page();
+		const row = await rowOf(p, { kind: "mcp", via: "plugin", request: "Share a resource until revoked.", confirm: "Grant read access",
+			id: "mcp_01J00000000000000000000004", persona: "frontdesk", run: "r1", asked: "x", server: "demo", tool: "request_access",
+			args: {}, args_text: "{}", origin: { from: "bots", hop: 0, quote: "q" }, hash: "h2", asked_at: "2026-11-26T09:00:00+01:00" });
+		expect(words(row)).toContain("Share a resource until revoked.");
+		expect(button(row, "Refuse")).toBeTruthy();
+		p.s.on("POST", /^\/api\/approvals\//, () => ({ ok: true }));
+		await press(button(row, "Grant read access"));
+		expect(posts(p.s)[0].body).toEqual({ decision: "once", hash: "h2" });
+	});
+
 	test("a plugin's card says what the plugin says the call does, offers no Always allow, and Run it sends only the hash", async () => {
 		const p = await page();
 		const card = { kind: "mcp", via: "plugin", request: "Types into t2d (opencode, idle, in “knowledge / 1”, /) and presses Enter.", id: "mcp_01J00000000000000000000003", persona: "frontdesk", run: "r1", asked: "x", server: "herdr", tool: "herdr_send", args: { terminal: "t2d", text: "go on" }, args_text: '{"terminal": "t2d", "text": "go on"}', origin: { from: "alex", hop: 0, quote: "q" }, details: null, unknown: null, hash: "h1", asked_at: "2026-11-26T09:00:00+01:00", approved: false };

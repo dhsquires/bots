@@ -37,8 +37,9 @@ export type Effect = "read" | "write";
  * 18: protected paths, plugin-managed read opt-ins and HouseHooks.forget.
  * 19: plugin-managed writes through the gate and the requesting persona on approved calls.
  * 20: a plugin tab on each persona's Setup page and pathChecker for a directory listing.
+ * 21: mandatory owner review bound to a plugin resource version.
  */
-export const PLUGIN_API = 20;
+export const PLUGIN_API = 21;
 
 /** The run a call is in: its id, its deadline, the ids of the messages it holds, and its hop (how many hands the work passed through). */
 export type PluginRun = { readonly id: string; readonly deadline: number; readonly messages: readonly string[]; readonly hop: number };
@@ -112,11 +113,17 @@ export type PluginTool = {
 };
 
 /** How a write tool's call is put to the owner (PluginTool.ask). */
+export type PluginReview = { version: string; summary: string; confirm: string };
+
 export type PluginAsk = {
+	/** API 21. Always ask on an owner device, even in a trusted run. Return undefined to refuse.
+	 * The version, summary and button label must still match at approval. Only the plugin sees the version.
+	 * Managed groups offer these requests even at read level. execute must never perform the protected change. */
+	review?(args: Record<string, unknown>, persona: string): PluginReview | undefined;
 	/** One plain line the card shows above the arguments: what the call will do, in the owner's terms (where it goes, what it sends). Read when the card is made; a throw shows that it could not be said. */
 	show(args: Record<string, unknown>): string | Promise<string>;
 	/** Makes the approved call, once. A throw, or isError, is a failed call; the owner hears of a failure, the persona of every outcome. */
-	run(args: Record<string, unknown>, signal: AbortSignal, persona?: string): Promise<{ readonly text: string; readonly isError?: boolean }>;
+	run(args: Record<string, unknown>, signal: AbortSignal, persona?: string, version?: string): Promise<{ readonly text: string; readonly isError?: boolean }>;
 };
 
 /**

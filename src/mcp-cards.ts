@@ -67,7 +67,7 @@ export class McpCards {
 			json: (c) => cardJson(c, env.name, env.house.owner.id),
 			who: (c) => ({ persona: c.persona, run: c.run }),
 			notice: (c) => ({ text: cardNotice(c, env.name, env.house.owner.id), id: `card-${c.id}` }),
-			answer: (id, decision, body) => this.answer(id, decision, body),
+			answer: (id, decision, body, local) => this.answer(id, decision, body, local),
 		};
 	}
 
@@ -92,7 +92,15 @@ export class McpCards {
 			if (!d || d.plugin !== c.server || !d.ask) return `${c.server}/${c.tool} is not loaded now`;
 			const persona = this.env.persona(c.persona);
 			const group = d.member ? this.env.pluginTool?.(d.member) : undefined;
-			if (group?.granted) return persona && group.gives?.includes(c.tool) && group.granted(c.persona) === "write" ? undefined : `${c.persona} no longer has ${c.tool}`;
+			if (d.ask.review || c.review) {
+				const current = d.ask.review?.(c.args, c.persona);
+				if (!current || current.version !== c.review?.version || current.summary !== c.request || current.confirm !== c.review.confirm)
+					return "the request or its target changed since the card was made";
+			}
+			if (group?.granted) {
+				const access = group.granted(c.persona);
+				return persona && group.gives?.includes(c.tool) && (access === "write" || (access && c.review)) ? undefined : `${c.persona} no longer has ${c.tool}`;
+			}
 			const held = persona?.tools ?? [];
 			return held.includes(c.tool) || (d.member !== undefined && held.includes(d.member)) ? undefined : `${c.persona} no longer has ${c.tool}`;
 		}
@@ -138,7 +146,7 @@ export class McpCards {
 	}
 
 	/** The owner's answer to an MCP card: `once` (with the hash it was shown) runs exactly that call in the background. */
-	async answer(id: string, decision: string, body: Record<string, unknown>): Promise<{ status: number; body: unknown }> {
+	async answer(id: string, decision: string, body: Record<string, unknown>, local = false): Promise<{ status: number; body: unknown }> {
 		const found = readCard(this.env.house, id);
 		if (!found || found.done) return { status: 404, body: { error: `no pending approval ${id}` } };
 		const c = found.card;
@@ -152,6 +160,7 @@ export class McpCards {
 			return { status: 200, body: { ok: true } };
 		}
 		if (this.env.held()) return { status: 409, body: { error: this.env.held() } };
+		if (c.review && !local) return { status: 403, body: { error: "Approve this request on an owner device." } };
 		if (typeof body.hash !== "string") return { status: 400, body: { error: "approving a card needs its hash" } };
 		if (body.hash !== c.hash) return { status: 409, body: { error: "this is not the card you saw; reload the page and look again" } };
 		if (c.unknown && body.unknown !== true) return { status: 400, body: { error: `what this call runs could not be read (${c.unknown}); approve it only as an explicit unknown` } };
@@ -238,7 +247,7 @@ export class McpCards {
 		const ask = this.env.pluginTool?.(c.tool)?.ask;
 		if (!ask) return { text: `${c.server}/${c.tool} is not loaded now`, isError: true };
 		this.env.log(`EVENT plugin ${c.server}/${c.tool} ${c.persona} ${c.run || "-"} write card ${c.id}`);
-		return ask.run(c.args, this.abort.signal, c.persona);
+		return ask.run(c.args, this.abort.signal, c.persona, c.review?.version);
 	}
 
 	/**

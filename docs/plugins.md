@@ -1,6 +1,6 @@
 # Plugins: Extending bots
 
-**Versioned, still young: `PLUGIN_API` in `src/plugin-api.ts` is 20. A plugin says which version it needs (`api: 20`) and an older bots refuses it with a sentence instead of failing on a missing hook ([API versions](#api-versions)).**
+**Versioned, still young: `PLUGIN_API` in `src/plugin-api.ts` is 21. A plugin says which version it needs (`api: 21`) and an older bots refuses it with a sentence instead of failing on a missing hook ([API versions](#api-versions)).**
 
 A plugin is how bots grows without the core growing: trusted code you install that adds tools, and may own a bots.yaml key, add a house feature that runs on the house's own loop, run a service with routes and a socket, add pages to the web page, and (in this repo) provide models. Bots decides which persona gets a tool and enforces what the plugin declared. A plugin runs in the bots process as you, with your files and your Keychain; nothing here is a sandbox. Install only code you have read.
 
@@ -135,6 +135,8 @@ Bots cannot check a declaration. It believes the plugin.
 ### Asking on a card
 
 A `write` tool that declares `ask` is carded where it would otherwise be refused: a run the owner did not start alone, a continuous session, or a run that read outside text. The card is the same kind as a gated MCP call's (`runs/proposals/mcp/pending/<id>.json`, `via: "plugin"`, `server` the plugin, `tool` the tool): it shows the line `show(args)` returns, read when the card is made (what the call will do, in the owner's terms: where it goes, what it sends), then the exact arguments. The persona is told to end its turn. Run it calls `run(args, signal)` once, outside any run, after the answer is on disk; a crash during it reports the outcome unknown and never runs it again. The persona hears every outcome as an `mcp-result` message, the owner hears of a failure, and Refuse tells the persona the reason. A card goes stale, and runs nothing, when the plugin is no longer loaded or the persona no longer holds the tool. There is no Always allow for a plugin's card: each call is answered on its own. In a fresh run the owner alone started that read nothing from outside, the tool's own `execute` runs at once, as for any write. A `show` that throws, or returns nothing, puts a line on the card that says so; a `run` that throws is a failed call. The [herdr](herdr.md) plugin is the example.
+
+API 21 adds optional `ask.review(args, persona)` for tools that must always wait for an owner device. It returns `{version, summary, confirm}` synchronously. The summary replaces `show` and confirm labels the approval button. A refusal, throw or malformed review blocks the call. The core binds all three values to the card and checks them again before approval. A managed opt-in can offer this request tool with read access. The tool never runs directly. Its `ask.run(args, signal, persona, version)` must recheck the resource version when committing the change. Keep the version opaque and the summary clear about lasting changes.
 
 ### Unavailable is not missing
 
@@ -310,6 +312,7 @@ Repo plugins can import `checkPath`, `expandHome` and `withPinnedPath` from `src
 - 18: managed read opt-ins, the `forget` hook and protected path helpers.
 - 19: managed write opt-ins and the requesting persona in `ask.run`.
 - 20: a tab in each persona's Setup (`place: "setup"`).
+- 21: mandatory owner-device review of a versioned resource with `ask.review`.
 
 A change that would break a plugin written for an earlier version (a field removed or changed in meaning) is named in the release's notes and in [Known Issues](known-issues.md) before it ships; the version only ever adds.
 

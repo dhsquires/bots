@@ -3686,14 +3686,14 @@ export class Runtime {
 	 * writes them before what the answer does; every other kind gets one here once the answer is taken, naming the persona and run
 	 * the card is listed under.
 	 */
-	async answerApproval(id: string, body: Record<string, unknown>): Promise<{ status: number; body: unknown }> {
+	async answerApproval(id: string, body: Record<string, unknown>, local = false): Promise<{ status: number; body: unknown }> {
 		const decision = String(body.decision ?? "");
 		if (decision !== "once" && decision !== "reject") return { status: 400, body: { error: "decision must be once or reject" } };
 		const kind = kindOf(this.cardKinds(), id);
 		if (!kind) return { status: 404, body: { error: `no pending approval ${id}` } };
-		if (kind.logs === "all") return kind.answer(id, decision, body);
+		if (kind.logs === "all") return kind.answer(id, decision, body, local);
 		const listed = listCards([kind], this.log).find((l) => l.card.id === id);
-		const out = await kind.answer(id, decision, body);
+		const out = await kind.answer(id, decision, body, local);
 		if (out.status < 300 && listed) recordDecision(this.house, { kind: "answered", source: "card", persona: listed.persona, run: listed.run, op: `${kind.kind} card`, outcome: decision === "once" ? "approved" : "rejected", by: this.house.owner.id, reason: "", card: id }, this.now());
 		return out;
 	}

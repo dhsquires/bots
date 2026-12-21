@@ -509,6 +509,7 @@ function shapeProblem(t: unknown): string | undefined {
 	if (e.ask !== undefined) {
 		const a = e.ask as Record<string, unknown> | null;
 		if (!a || typeof a !== "object" || typeof a.show !== "function" || typeof a.run !== "function") return `${name}: ask must be { show(args), run(args, signal) }`;
+		if (a.review !== undefined && typeof a.review !== "function") return `${name}: ask.review must be a function`;
 		if ((e.effect ?? "write") !== "write") return `${name}: ask is for a tool whose effect is write: a read never needs a card`;
 	}
 	if (e.workers === true && (e.effect ?? "write") === "write") return `${name}: a tool that acts outside the house (effect write, or none declared) cannot be given to workers`;
@@ -676,7 +677,16 @@ export function installPlugins(loads: readonly PluginLoad[], env: PluginEnv, res
 
 /** A plugin's ask as the core calls it: show answers a line even when the plugin's throws, run answers a failed call for a throw. */
 function safeAsk(a: PluginAsk): PluginAsk {
+	const review: PluginAsk["review"] = a.review && ((args, persona) => {
+		try {
+			const r = a.review!(args, persona);
+			if (r && oneLine(r.version, 512) && oneLine(r.summary, 8192) && oneLine(r.confirm, 48))
+				return { version: r.version, summary: r.summary, confirm: r.confirm };
+		} catch { /* a review that cannot be prepared must never fall through to execute */ }
+		return undefined;
+	});
 	return {
+		...(review ? { review } : {}),
 		show: async (args) => {
 			try {
 				const line: unknown = await a.show.call(a, args);
@@ -685,9 +695,9 @@ function safeAsk(a: PluginAsk): PluginAsk {
 				return `What this call does could not be said: ${firstLine(err)}`;
 			}
 		},
-		run: async (args, signal, persona) => {
+		run: async (args, signal, persona, version) => {
 			try {
-				const r: unknown = await a.run.call(a, args, signal, persona);
+				const r: unknown = await a.run.call(a, args, signal, persona, version);
 				const o = r && typeof r === "object" ? (r as { text?: unknown; isError?: unknown }) : {};
 				return { text: typeof o.text === "string" ? o.text : "The call answered nothing.", isError: o.isError === true };
 			} catch (err) {

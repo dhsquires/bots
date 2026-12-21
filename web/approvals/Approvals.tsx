@@ -409,7 +409,7 @@ function McpCard({ a }: { a: Card }) {
 			<WokeBlock a={a} />
 			{a.approved || a.unknown || a.via === "plugin" ? null : <Always a={a} />}
 			<div className="actions">
-				{a.approved ? <span className="muted">Approved, running.</span> : <Btn className="btn primary" onPress={() => answer("once")}>{a.unknown ? "Run it without knowing" : ui.always[a.id]?.on ? "Run it and always allow" : "Run it"}</Btn>}
+				{a.approved ? <span className="muted">Approved, running.</span> : <Btn className="btn primary" onPress={() => answer("once")}>{a.unknown ? "Run it without knowing" : ui.always[a.id]?.on ? "Run it and always allow" : a.confirm || "Run it"}</Btn>}
 				{a.approved ? null : <Btn onPress={() => answer("reject")}>Refuse</Btn>}
 				<SeeRun a={a} />
 			</div>

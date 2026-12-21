@@ -245,3 +245,35 @@ test("a managed write needs an explicit write grant and follows the existing wri
 	assert.match(held.text, /Held for/);
 	assert.match(asked.text, /approval/);
 });
+
+test("a managed request always needs an owner device, even in a fresh trusted run, and review changes invalidate it", async () => {
+	const { readPendingCards } = await import("../src/approval.ts");
+	const { echo } = await import("./fixtures/plugins/tool.ts");
+	const house = makeHouse({ ops: persona("Ops.", "  session: fresh\n") });
+	const [load] = await loadPlugins([ASKER], house.root);
+	let version = "first";
+	let called = false;
+	const plugins = [{ ...load, plugin: { ...load.plugin!, api: 21,
+		tools: () => [echo("request_item", { effect: "write", ask: {
+			show: () => "default",
+			review: (args, id) => args.note === "skip" ? undefined : { version, summary: "Grant to " + id, confirm: "Grant" },
+			run: async () => { called = true; return { text: "ok" }; },
+		} })],
+		optIns: [{ name: "managed", label: "Managed", line: "Managed by the plugin.", guide: "Managed.", tools: ["request_item"], granted: () => true }],
+	} }];
+	const [skip, result] = await callTools(house, "ops", [["request_item", { note: "skip" }], ["request_item", { note: "ok" }]], house.owner.id, { plugins });
+	assert.match(skip.text, /Cannot request/);
+	assert.match(result.text, /needs .*approval/);
+	const cards = readPendingCards(house);
+	assert.equal(cards.length, 1);
+	const [card] = cards;
+	assert.equal(card.request, "Grant to ops");
+	const { rt } = await openRuntime(house, [], { plugins });
+	try {
+		const answer = { decision: "once", hash: card.hash, local: true };
+		assert.equal((await rt.answerApproval(card.id, answer, false)).status, 403);
+		version = "second";
+		assert.equal((await rt.answerApproval(card.id, answer, true)).status, 409);
+		assert.equal(called, false);
+	} finally { await rt.close(); }
+});
