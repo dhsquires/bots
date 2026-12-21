@@ -13,7 +13,7 @@ import { ConnectionProxy } from "../src/connection-proxy.ts";
 import { connectionsOf } from "../src/connections.ts";
 import { memoryStore } from "../src/keychain.ts";
 import { loadAll, parsePersona, type McpCheck } from "../src/persona.ts";
-import { CHECKOUT, parseShell, shellBox, shellPathProblem, type ShellSpec } from "../src/shell-box.ts";
+import { CHECKOUT, pathChecker, parseShell, shellBox, shellPathProblem, type ShellSpec } from "../src/shell-box.ts";
 import { runShell, timeoutMs } from "../src/tools/shell.ts";
 import { check } from "../src/proposal.ts";
 import { callTools, makeHouse, openRuntime, persona, scanForSecrets, shellScratches, until } from "./helpers.ts";
@@ -714,4 +714,14 @@ test("bots.shell stays in persona.md when shell is off: kept with a warning, and
 	await rt.close();
 	const r = await callTools(makeHouse({ kb: doc("[oc]") }), "kb", [["shell", { command: "echo no" }]]);
 	assert.match(r[0].text, /Tool shell is not available/);
+});
+
+test("a parent can be identified for navigation without accepting it or a protected child as a grant", () => {
+	const check = pathChecker(CHECKOUT);
+	const parent = check(path.dirname(CHECKOUT));
+	assert.equal(parent.ancestor, true);
+	assert.equal(parent.real, undefined);
+	assert.ok(parent.why);
+	assert.equal(check(CHECKOUT).ancestor, undefined);
+	assert.equal(check(CHECKOUT).real, undefined);
 });

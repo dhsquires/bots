@@ -36,7 +36,7 @@ export type Effect = "read" | "write";
  * 17: PluginTool.ask, a write tool whose call the core puts on an approval card where it would refuse it.
  * 18: protected paths, plugin-managed read opt-ins and HouseHooks.forget.
  * 19: plugin-managed writes through the gate and the requesting persona on approved calls.
- * 20: a plugin tab on each persona’s Setup page.
+ * 20: a plugin tab on each persona's Setup page and pathChecker for a directory listing.
  */
 export const PLUGIN_API = 20;
 
