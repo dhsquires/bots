@@ -3,7 +3,6 @@
 // it when it changes, whatever changed it: its load, an event that marked it stale (soon() in server.ts refetches only queries a component on
 // screen reads), an optimistic Dismiss, a message just sent. Nothing is loaded for a page by the controller, and nothing redraws the page whole.
 import { useQueries, useQuery, type QueryKey } from "@tanstack/react-query";
-import type { MessageModes } from "../../src/message-modes.ts";
 import type { Button, PluginView } from "../../src/block.ts";
 import { QK, queryClient } from "./cache.ts";
 import { api } from "../lib/net.ts";
@@ -15,7 +14,7 @@ import type { Approval, Decision, FeedItem, Message, PersonaFull, PluginPage, Re
 type Any = any;
 
 /** `housePaused`: since when the owner paused every persona (Pause all), or null. */
-export type Personas = { messageModes?: MessageModes; personas: PersonaFull[]; errors: Record<string, unknown>; owner: { id: string; name: string | null }; pages: PluginPage[]; housePaused?: string | null; spend?: Spend | null };
+export type Personas = { personas: PersonaFull[]; errors: Record<string, unknown>; owner: { id: string; name: string | null }; pages: PluginPage[]; housePaused?: string | null; spend?: Spend | null };
 export type Conns = { connections: Any[]; info: Any };
 /** `pruned`: the run's session was deleted past the retention window; `text` is what recall keeps of it (docs/retention.md). */
 export type Tx = { run?: RunFull; messages?: TxMessage[]; error?: string; opencode?: boolean; pruned?: { days: number; text?: string } };
@@ -41,7 +40,7 @@ export const FETCH = {
 	personas: async (): Promise<Personas> => {
 		const d = await api("/api/personas");
 		const was = queryClient.getQueryData<Personas>(QK.personas) ?? PERSONAS0;
-		return { messageModes: d.message_modes, personas: d.personas.sort((a: Any, b: Any) => a.id.localeCompare(b.id)), errors: d.errors || {}, owner: d.owner || was.owner, pages: Array.isArray(d.pages) ? d.pages : [], housePaused: typeof d.house_paused === "string" ? d.house_paused : null, spend: d.spend ?? null };
+		return { personas: d.personas.sort((a: Any, b: Any) => a.id.localeCompare(b.id)), errors: d.errors || {}, owner: d.owner || was.owner, pages: Array.isArray(d.pages) ? d.pages : [], housePaused: typeof d.house_paused === "string" ? d.house_paused : null, spend: d.spend ?? null };
 	},
 	messages: async (): Promise<Message[]> => (await api("/api/messages?limit=500")).messages,
 	approvals: async (): Promise<Approval[]> => (await api("/api/approvals")).approvals,

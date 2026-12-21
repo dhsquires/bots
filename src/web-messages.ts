@@ -11,7 +11,6 @@ import { inverseOf, readUndone } from "./undo.ts";
 import { receiptStates } from "./receipts.ts";
 import { autoKeptNotes } from "./notes.ts";
 import { recentUses, type GrantUse } from "./grants.ts";
-import { isMessageMode, messageModes, setMessageMode } from "./message-modes.ts";
 import { checkAttachments } from "./attachments.ts";
 import { parse, PERSONA, TOKEN, ulid, type House, type Message, type Meta } from "./house.ts";
 import { ADMIN } from "./persona.ts";
@@ -29,7 +28,7 @@ import { listSurfaces, readSurface, shownBy, surfaceView } from "./surface.ts";
 import { error, json, jsonOf, readJson, type PageTokens, type Res } from "./web-http.ts";
 
 /** What of the runtime these routes use. */
-export type MessagesHost = Pick<Runtime, "house" | "answerSurface" | "askAdminAboutCast" | "bus" | "deliver" | "deliverOwnerMessage" | "active" | "harness" | "now" | "passOn" | "personas" | "recall" | "surfaceGet" | "surfacesOpen" | "toolLabel">;
+export type MessagesHost = Pick<Runtime, "house" | "answerSurface" | "askAdminAboutCast" | "bus" | "deliver" | "houses" | "deliverOwnerMessage" | "active" | "harness" | "now" | "passOn" | "personas" | "recall" | "surfaceGet" | "surfacesOpen" | "toolLabel">;
 
 /** The prefixes web.ts sends here. */
 export const MESSAGE_PREFIXES = ["/api/surfaces", "/api/messages", "/api/feed", "/api/cast", "/api/outcomes", "/api/feedback", "/api/search"] as const;
@@ -316,9 +315,9 @@ export function messageRoutes(o: { tokens: PageTokens }) {
 			// A message that shows a surface carries its view when the file is what the message says: the page draws it, and an older page shows the body.
 			const now = r.now();
 			const receipts = receiptStates(r.house, [...page, ...waiting].flatMap((x) => (x.receipt ? [x.receipt] : [])));
-			const followUps = await followUpStates(r, page);
+			const followUps = r.houses.delivery ? await followUpStates(r, page) : undefined;
 			const out = [...page, ...waiting].map((x) => {
-				if (followUps.has(x.id)) return { ...x, steered: followUps.get(x.id) };
+				if (followUps?.has(x.id)) return { ...x, steered: followUps.get(x.id) };
 				if (x.receipt) return { ...x, receipt_undo: receipts.get(x.receipt) ?? null };
 				if (typeof x.surface !== "string" || x.to !== r.house.owner.id) return x;
 				const file = readSurface(r.house, x.from, x.surface);
@@ -352,20 +351,6 @@ export function messageRoutes(o: { tokens: PageTokens }) {
 			return json(res, 200, { messages: items });
 		}
 
-		if (method === "POST" && route === "/api/messages/default") {
-			const body = await readJson(req);
-			const persona = body?.persona;
-			const mode = body?.mode;
-			if (persona !== undefined) {
-				if (typeof persona !== "string" || !PERSONA.test(persona)) return error(res, 400, "bad persona id");
-				if (!r.personas.personas.has(persona)) return error(res, 404, `no persona ${persona}`);
-			}
-			if (!isMessageMode(mode) && !(persona !== undefined && mode === null)) return error(res, 400, "choose queue or steer");
-			const modes = setMessageMode(r.house, persona, mode);
-			r.bus.emitBots("personas.changed", persona ?? null, null, {});
-			return json(res, 200, modes);
-		}
-
 		if (method === "POST" && route === "/api/messages") {
 			const body = await readJson(req);
 			const to = String(body?.to ?? "");
@@ -374,7 +359,9 @@ export function messageRoutes(o: { tokens: PageTokens }) {
 			if (!PERSONA.test(to) || to === r.house.owner.id) return error(res, 400, "to must be a persona id");
 			if (thread !== undefined && !TOKEN.test(thread)) return error(res, 400, "bad thread id");
 			if (!text.trim() || Buffer.byteLength(text) > 32 * 1024) return error(res, 400, "text must be 1 byte to 32 KB");
-			if (body?.mode !== undefined && !isMessageMode(body.mode)) return error(res, 400, "choose queue or steer");
+			const policy = r.houses.delivery;
+			const delivery = policy ? policy(to, body?.mode) : body?.mode === undefined ? "current" : null;
+			if (delivery !== "current" && delivery !== "next") return error(res, 400, "Unsupported delivery option.");
 			const loadError = r.personas.errors.get(to);
 			if (!r.personas.personas.has(to) && loadError === undefined) return error(res, 404, `no persona ${to}`);
 			let attachments: string[];
@@ -386,11 +373,9 @@ export function messageRoutes(o: { tokens: PageTokens }) {
 			const id = ulid();
 			const meta: Meta = { id, from: r.house.owner.id, to, thread: thread ?? id, hop: 0, created: new Date().toISOString(), kind: "message" };
 			if (attachments.length) meta.attachments = attachments;
-			const modes = messageModes(r.house);
-			const mode = body?.mode ?? (Object.hasOwn(modes.overrides, to) ? modes.overrides[to] : modes.default);
-			const { path: p, steered } = await r.deliverOwnerMessage(meta, `${text}\n`, loadError === undefined ? mode : "hold");
+			const { path: p, steered } = await r.deliverOwnerMessage(meta, `${text}\n`, loadError === undefined ? delivery : "hold");
 			const out: Record<string, unknown> = messageJson({ meta, body: `${text}\n`, path: p }, false);
-			if (steered !== undefined) out.steered = steered;
+			if (steered || (policy && steered !== undefined)) out.steered = steered;
 			if (loadError !== undefined) out.warning = `${to} has an error in persona.md: ${loadError}; the message waits until it loads`;
 			return json(res, 201, out);
 		}

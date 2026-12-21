@@ -5,6 +5,14 @@ import { persona, settle, shellPage } from "../test/page.ts";
 
 async function page() {
 	const s = await shellPage();
+	const mod = await import("../../plugins/follow-ups/ui/follow-ups.js");
+	(await import("../plugins/host.ts")).setImporter(async () => mod);
+	s.S.pages = ["general", "setup-section", "composer", "message-status"].map((place) => ({
+		id: place, plugin: "follow-ups", module: "follow-ups.js", label: "Follow-ups", place,
+	}));
+	let modes = { default: "steer", overrides: {} };
+	s.on("GET", "/api/plugins/follow-ups/defaults", () => modes);
+	s.on("POST", "/api/plugins/follow-ups/defaults", ({ body }) => modes = { default: "queue", overrides: body.persona && body.mode ? { ops: body.mode } : {} });
 	s.S.personas = [persona({ running: true }), persona({ id: "desk", name: "Desk" })];
 	s.on("GET", "/api/personas/ops/setup", () => ({ session: "fresh", skills: [], jobs: [], instructions: "", memory: "" }));
 	s.on("POST", "/api/messages", ({ body }) => ({ id: body.text, to: body.to, from: s.S.owner.id, body: body.text, created: new Date().toISOString(), steered: body.mode === "steer" }));
@@ -25,7 +33,7 @@ async function page() {
 
 test("Enter follows the global setting, Setup can override it or inherit again, and Command+Enter only reverses one send", async () => {
 	const s = await page();
-	s.on("POST", "/api/messages/default", ({ body }) => ({ default: "queue", overrides: body.persona && body.mode ? { ops: body.mode } : {} }));
+
 	await s.go("#/settings");
 	expect(s.mode().value).toBe("steer");
 	await s.set("queue");
@@ -50,7 +58,7 @@ test("Enter follows the global setting, Setup can override it or inherit again, 
 	expect(s.sent().slice(-2).map((b) => b.mode)).toEqual(["steer", "queue"]);
 	await s.go("#/p/ops/setup");
 	await s.set("");
-	expect(s.calls.filter((c) => c.path === "/api/messages/default").map((c) => c.body)).toEqual([{ mode: "queue" }, { persona: "ops", mode: "steer" }, { persona: "ops", mode: null }]);
+	expect(s.calls.filter((c) => c.method === "POST" && c.path === "/api/plugins/follow-ups/defaults").map((c) => c.body)).toEqual([{ mode: "queue" }, { persona: "ops", mode: "steer" }, { persona: "ops", mode: null }]);
 	await s.go("#/p/ops");
 	expect(s.root.querySelector(".follow-ups .primary")?.getAttribute("aria-label")).toBe("Queue");
 });
@@ -69,4 +77,13 @@ test("Home follows the selected bot, leaves newlines and IME alone, and can queu
 	expect(s.sent()).toEqual([]);
 	await act(async () => { fireEvent.click(s.root.querySelector('button[aria-label="Queue"]')!); });
 	expect(s.sent()).toEqual([{ to: "ops", text: "later", mode: "queue" }]);
+});
+
+test("a busy bot without a composer plugin keeps Send and makes no preference request", async () => {
+	const s = await shellPage();
+	s.S.personas = [persona({ running: true })];
+	await s.go("#/p/ops");
+	expect(s.root.querySelector(".composer .send")).toBeTruthy();
+	expect(s.root.querySelector(".follow-ups")).toBeNull();
+	expect(s.calls.some((c) => c.path.includes("follow-ups"))).toBe(false);
 });

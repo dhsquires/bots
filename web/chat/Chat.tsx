@@ -24,6 +24,7 @@ import { keepBottom } from "../lib/router.ts";
 import { takeScrollTarget } from "../lib/chat.ts";
 import { ownerOf, type BotState } from "../lib/status.ts";
 import { Time } from "../ui/Time.tsx";
+import { Slot } from "../plugins/Slot.tsx";
 import { Composer } from "./Composer.tsx";
 import { drawable, Surface } from "../surface/Surface.tsx";
 import { marked as sfMarked, type SurfaceView } from "../surface/model.ts";
@@ -329,7 +330,7 @@ function Mine({ m }: { m: Message }) {
 			{m.kind === "feedback" || m.kind === "goal" ? <div className="label">{m.kind}</div> : null}
 			<div className="bubble">{m.kind === "feedback" ? <FeedbackBody body={m.body} /> : <Markdown text={m.body} />}</div>
 			<Files m={m} />
-			<div className="when">{m.steered !== undefined ? <span role="status">{m.steered ? "Steered" : "Queued"} · </span> : null}<Time at={m.created} /></div>
+			<div className="when">{m.steered !== undefined ? <Slot place="message-status" message={m} /> : null}<Time at={m.created} /></div>
 		</div>
 	);
 }

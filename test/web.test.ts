@@ -143,11 +143,19 @@ test("guards: Host, token, open routes", async () => {
 	}
 });
 
-test("follow-up defaults persist, override by persona and reset to inheritance", async () => {
+test("without a delivery plugin no settings route or custom mode is available", async () => {
 	const { rt, web, call } = await setup();
 	try {
-		const set = (mode: unknown, persona?: string) => call("/api/messages/default", { method: "POST", body: JSON.stringify({ mode, persona }) });
-		const modes = async () => (await (await call("/api/personas")).json()).message_modes;
+		assert.equal((await call("/api/plugins/follow-ups/defaults")).status, 404);
+		assert.equal((await call("/api/messages", { method: "POST", body: JSON.stringify({ to: "plain", text: "later", mode: "queue" }) })).status, 400);
+	} finally { await web.close(); await rt.close(); }
+});
+
+test("follow-up defaults persist, override by persona and reset to inheritance", async () => {
+	const { rt, web, call } = await setup(undefined, {}, `plugins: [${JSON.stringify(path.resolve("plugins/follow-ups"))}]\n`);
+	try {
+		const set = (mode: unknown, persona?: string) => call("/api/plugins/follow-ups/defaults", { method: "POST", body: JSON.stringify({ mode, persona }) });
+		const modes = async () => (await call("/api/plugins/follow-ups/defaults")).json();
 		assert.deepEqual(await modes(), { default: "steer", overrides: {} });
 		assert.equal((await set("queue")).status, 200);
 		assert.equal((await set("steer", "plain")).status, 200);
@@ -165,7 +173,7 @@ test("follow-up defaults persist, override by persona and reset to inheritance",
 });
 
 test("a queued follow-up waits for the next run while a one-off steer joins the active run", async () => {
-	const { rt, house, web, call, faux } = await setup();
+	const { rt, house, web, call, faux } = await setup(undefined, {}, `plugins: [${JSON.stringify(path.resolve("plugins/follow-ups"))}]\n`);
 	const gate = Promise.withResolvers<void>();
 	let started = false;
 	const answer = async () => fauxAssistantMessage([fauxText("done")]);
@@ -178,7 +186,7 @@ test("a queued follow-up waits for the next run while a one-off steer joins the 
 		};
 		const first = await post("start");
 		await until(() => started, 5_000, "the first generation");
-		await call("/api/messages/default", { method: "POST", body: JSON.stringify({ persona: "plain", mode: "queue" }) });
+		await call("/api/plugins/follow-ups/defaults", { method: "POST", body: JSON.stringify({ persona: "plain", mode: "queue" }) });
 		const queued = await post("afterwards");
 		const steered = await post("new direction", "steer");
 		assert.equal(queued.steered, false);

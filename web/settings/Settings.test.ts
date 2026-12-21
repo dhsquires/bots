@@ -48,7 +48,7 @@ test("going to #/settings asks for GET /api/settings, and its tabs draw the mode
 		text += " " + s.text();
 	}
 	for (const words of [
-		"Your name, follow-up messages and limits.", "The model every persona thinks with.", "/Users/sam/Bots",
+		"Your name and the limits every persona works within.", "The model every persona thinks with.", "/Users/sam/Bots",
 		"Model", "Ready", "qwen3-30b", "http://127.0.0.1:11434/v1", "Key file", "model_key", "Found. The key itself is never shown here.",
 		"131k tokens", "16k tokens", "Off", "Text only", "house", "A run stops at 82k tokens, and a session compacts past 66k.",
 		"Plugins", "so add only code you have read",
