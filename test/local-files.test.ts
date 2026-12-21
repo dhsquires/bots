@@ -5,7 +5,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { confineHooks } from "../src/house.ts";
 import { readCard, readPendingCards } from "../src/approval.ts";
-import { changeMode, listGranted, writeGranted, grantFile, localPaths, openGranted, ownerFiles, removeFiles } from "../plugins/local-files/grants.ts";
+import { browse } from "../plugins/local-files/browse.ts";
+import { setAccess, changeMode, listGranted, writeGranted, grantFile, localPaths, openGranted, ownerFiles, removeFiles } from "../plugins/local-files/grants.ts";
 import { callTools, makeHouse, openRuntime, persona, until } from "./helpers.ts";
 
 const plugin = path.resolve(import.meta.dirname, "../plugins/local-files");
@@ -296,4 +297,66 @@ test("approval rechecks the exact key even when a second write grant keeps the t
 		assert.equal(fs.readFileSync(own, "utf8"), "desk only");
 		assert.equal(fs.readFileSync(shared, "utf8"), "everyone");
 	} finally { await rt.close(); }
+});
+
+test("an owner can walk visible folders and filter and page without granting access", () => {
+	const { store, dir, own } = setup();
+	const folder = path.join(dir, "Reports");
+	fs.mkdirSync(folder);
+	fs.symlinkSync(dir, path.join(dir, "shortcut"));
+	fs.writeFileSync(path.join(dir, ".secret"), "");
+	fs.linkSync(own, path.join(dir, "alias"));
+	for (let i = 0; i < 64; i++) fs.writeFileSync(path.join(folder, i + ".txt"), "");
+	const first = browse(store, "desk", { path: dir });
+	assert.deepEqual(first.items.map((x) => path.basename(x.path)), ["Reports", "shared.md"]);
+	const next = browse(store, "desk", { path: first.items[0].path });
+	assert.equal(next.items.length, 60);
+	assert.equal(browse(store, "desk", { path: folder, offset: String(next.next) }).items.length, 4);
+	assert.equal(browse(store, "desk", { path: folder, filter: "63.TXT" }).items.length, 1);
+	for (const p of [store.root, path.join(dir, "shortcut"), dir + "/..", "/dev", "/proc", "/sys"]) assert.throws(() => browse(store, null, { path: p }));
+	assert.deepEqual(ownerFiles(store), { grants: [], history: [] });
+});
+
+test("switching off inherited access hides names and blocks broader keys, without changing another bot", () => {
+	const { store, dir, own } = setup();
+	setAccess(store, null, dir, "folder", "readwrite", null);
+	const [key] = localPaths(store, "desk");
+	const shared = browse(store, "desk", { path: dir }).current!.rule!;
+	setAccess(store, "desk", own, "file", "off", shared.id);
+	const off = browse(store, "desk", { path: dir }).items.find((x) => x.path === own)!.rule!;
+	assert.equal(off.mode, "off");
+	assert.equal(off.persona, "desk");
+	assert.deepEqual(listGranted(store, "desk", key), ["shared.md"]);
+	assert.deepEqual(listGranted(store, "news", key), ["notes.txt", "shared.md"]);
+	for (const n of ["notes.txt", "NOTES.txt"]) {
+		assert.throws(() => openGranted(store, "desk", key + n), /No access/);
+		assert.throws(() => writeGranted(store, "desk", key + n, "no"), /No access/);
+	}
+	assert.throws(() => setAccess(store, "desk", own, "file", "readwrite", shared.id), /Access changed/);
+	setAccess(store, "desk", own, "file", "read", off.id);
+	assert.throws(() => writeGranted(store, "desk", key + "notes.txt", "no"), /read only/);
+	const personal = ownerFiles(store).grants.find((x) => x.persona === "desk")!;
+	setAccess(store, "desk", own, "file", "off", personal.id);
+	assert.throws(() => openGranted(store, "desk", key + "notes.txt"), /No access/);
+	setAccess(store, "desk", dir, "folder", "off", shared.id);
+	assert.deepEqual(localPaths(store, "desk"), []);
+	assert.deepEqual(localPaths(store, "admin"), [key]);
+	assert.throws(() => listGranted(store, "desk", key), /No access/);
+});
+
+test("a shared folder exclusion blocks nested access and creation until it is reset", () => {
+	const { store, dir } = setup();
+	const child = path.join(dir, "reports");
+	fs.mkdirSync(child);
+	grantFile(store, null, dir, "folder", "readwrite");
+	const [root] = localPaths(store, "admin");
+	const [parent] = ownerFiles(store).grants;
+	setAccess(store, null, child, "folder", "off", parent.id);
+	assert.throws(() => listGranted(store, "news", root + "reports/"), /No access/);
+	assert.throws(() => writeGranted(store, "admin", root + "reports/new/x", "no"), /No access/);
+	assert.deepEqual(fs.readdirSync(child), []);
+	removeFiles(store, (g) => g.mode === "off");
+	writeGranted(store, "admin", root + "reports/new/x", "ok");
+	setAccess(store, null, dir, "folder", "off", parent.id);
+	assert.deepEqual(ownerFiles(store).grants, []);
 });
