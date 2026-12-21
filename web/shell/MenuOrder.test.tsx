@@ -1,7 +1,7 @@
 // Both menus in the real shell, including the Bots list a phone shows instead of the pane.
 import { act } from "react";
 import { fireEvent } from "@testing-library/dom";
-import { expect, test, vi } from "vitest";
+import { expect, test, vi, onTestFinished } from "vitest";
 import { persona, shellPage, settle } from "../test/page.ts";
 
 const pane = ".pane .who a", phone = ".bots .bot-row", rail = ".rail-nav a";
@@ -131,4 +131,97 @@ test("a slow save cannot overtake a later drag, and a refused save restores the 
 	await settle();
 	expect(links(rail)[0]).toBe("#/bots");
 	expect(document.querySelector(".order-error")?.textContent).toContain("Could not save");
+});
+
+async function openSort(selector: string) {
+	Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value(this: HTMLDialogElement) { this.open = true; } });
+	onTestFinished(() => { Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal"); });
+	await act(() => { fireEvent.click(document.querySelector(selector + " .reorder")!); });
+	const select = document.querySelector<HTMLSelectElement>(selector + " dialog select")!;
+	return (value: string) => act(() => { fireEvent.change(select, { target: { value } }); });
+}
+
+test("bot sorting weighs volume and age, follows incoming activity and preserves the manual order", async () => {
+	const s = await shellPage();
+	s.S.personas = [bot("quiet"), bot("busy"), bot("new"), bot("steady")];
+	const now = Date.now();
+	const at = (hours: number) => new Date(now - hours * 3600_000).toISOString();
+	const message = (from: string, hours: number) => ({ from, to: s.S.owner.id, created: at(hours), done: true, body: "", id: from + hours });
+	s.S.messages = [
+		message("busy", 70), message("busy", 71), message("busy", 72),
+		message("steady", 2), { ...message("quiet", 1), created: "invalid" },
+		{ ...message(s.S.owner.id, 1), to: "steady" },
+	];
+	s.S.runs = [{ id: "r", persona: "new", started: at(0.5), triggers: [], consumed: [], status: "ok" }];
+	s.at("#/bots");
+	await s.draw();
+	await drag(pane + ":last-child", pane + ":first-of-type");
+	const manual = links(pane);
+	const sort = await openSort(".bar");
+	await sort("volume");
+	expect(links(pane)).toEqual(["#/p/busy", "#/p/steady", "#/p/new", "#/p/quiet"]);
+	expect(links(phone)).toEqual(links(pane));
+	expect(document.querySelector(pane)?.getAttribute("draggable")).toBe("false");
+	expect(document.querySelector("dialog li button")).toBeNull();
+	await sort("balanced");
+	expect(links(pane)).toEqual(["#/p/steady", "#/p/new", "#/p/busy", "#/p/quiet"]);
+	await sort("recent");
+	expect(links(pane)[0]).toBe("#/p/new");
+	expect(localStorage.getItem("bots.sort.bots")).toBe("recent");
+	expect(localStorage.getItem("bots.sort.places")).toBeNull();
+	s.S.messages = [...s.S.messages, message("quiet", 0)];
+	await s.draw();
+	expect(links(phone)[0]).toBe("#/p/quiet");
+	await sort("manual");
+	expect(links(pane)).toEqual(manual);
+	expect(document.querySelector("dialog li button")).toBeTruthy();
+});
+
+test("sidebar sorting counts visits only when enabled, ignores redraws and clears history on reset", async () => {
+	const s = await shellPage();
+	s.at("#/bots");
+	await s.draw();
+	expect(localStorage.getItem("bots.visits")).toBeNull();
+	let now = Date.now();
+	vi.spyOn(Date, "now").mockImplementation(() => now++);
+	const sort = await openSort(".rail-nav");
+	await sort("volume");
+	await s.draw();
+	for (const path of ["#/approvals", "#/bots", "#/search"]) {
+		s.at(path);
+		await s.draw();
+	}
+	expect(links(rail)[0]).toBe("#/bots");
+	expect(links(rail + ".on")).toEqual(["#/search"]);
+	await sort("recent");
+	expect(links(rail)[0]).toBe("#/search");
+	expect(JSON.parse(localStorage.getItem("bots.visits")!).map((v: { id: string }) => v.id)).toEqual(["bots", "approvals", "bots", "search"]);
+	await act(() => { fireEvent.click(document.querySelector("dialog .actions button")!); });
+	expect(links(rail)[0]).toBe("#/");
+	expect(localStorage.getItem("bots.visits")).toBeNull();
+	expect(localStorage.getItem("bots.sort.places")).toBeNull();
+});
+
+test("saved sort preferences tolerate invalid history and use manual positions for ties", async () => {
+	const s = await shellPage("");
+	s.net.setToken("t");
+	localStorage.setItem("bots.sort.places", "volume");
+	localStorage.setItem("bots.visits", JSON.stringify([null, { id: "settings", at: 1e30 }, { id: "search", at: 10 }, { id: "search", at: 20 }]));
+	localStorage.setItem("bots.sort.bots", "unknown");
+	s.on("GET", "/api/menu-order", () => ({ bots: ["sales", "ops"] }));
+	s.S.personas = [bot("ops"), bot("sales")];
+	s.at("#/bots");
+	await s.draw();
+	await settle();
+	expect(links(rail)[0]).toBe("#/search");
+	expect(links(phone)).toEqual(["#/p/sales", "#/p/ops"]);
+	const sort = await openSort(".pane");
+	await sort("volume");
+	expect(links(pane)).toEqual(["#/p/sales", "#/p/ops"]);
+	s.S.messages = [{ id: "m", from: "ops", to: s.S.owner.id, created: new Date().toISOString(), done: true, body: "" }];
+	await s.draw();
+	expect(links(pane)[0]).toBe("#/p/ops");
+	await act(() => { fireEvent.click(document.querySelector("dialog .actions button")!); });
+	expect(links(pane)[0]).toBe("#/p/sales");
+	expect(s.calls.filter((c) => c.path === "/api/menu-order" && c.method === "POST")).toHaveLength(0);
 });

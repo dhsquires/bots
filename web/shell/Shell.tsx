@@ -2,7 +2,7 @@
 // the rest: each frame (store.ts) names the page, and a plugin's page is its module's DOM, placed with <Legacy>.
 import { useEffect, useRef, useState, type AnchorHTMLAttributes } from "react";
 import { ask, faceOf, forget, houseMood, inSettings, modelWords, needsApproval, ownerOf, pageHref, pageOf, plural, pluginWide, sidebarPages, stateOf, unreadMessages, unreadNotices, who, type Route } from "../lib/index.ts";
-import { MenuOrderError, Reorder, useBotMenu, useMenu } from "./MenuOrder.tsx";
+import { MenuOrderError, Reorder, useBotMenu, usePlaceMenu } from "./MenuOrder.tsx";
 import { Avatar, Unread } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { DomHost } from "./DomHost.tsx";
@@ -96,7 +96,7 @@ function Rail({ r }: { r: Route }) {
 	// The tab's title counts the cards that wait.
 	useEffect(() => { document.title = waiting ? "(" + waiting + ") Bots" : "Bots"; }, [waiting]);
 	const house = houseMood();
-	const places = useMenu("places", [
+	const places = usePlaceMenu([
 		{ id: "home", href: "#/", name: "Home", ic: "home", on: r.view === "home", n: notices, says: notices ? "Home, " + plural(notices, "notice") : null },
 		{ id: "approvals", href: "#/approvals", name: "Approvals", ic: "approvals", on: r.view === "approvals", n: waiting, hot: true, says: waiting ? "Approvals, " + waiting + " waiting" : null },
 		{ id: "bots", href: "#/bots", name: "Bots", ic: "bots", on: r.view === "bots" || r.view === "persona" || r.view === "setup", n: bots, hot: true, says: bots ? "Bots, " + plural(bots, "unread message") : null },
