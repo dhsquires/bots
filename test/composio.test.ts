@@ -14,7 +14,7 @@ import { keychainStore } from "../src/keychain.ts";
 import type { PluginLoad } from "../src/plugin.ts";
 import { listen, type Web } from "../src/web.ts";
 import { appName, backTo, composioPlugin, definition, parseConfig } from "../plugins/composio/index.ts";
-import { mcpAddress } from "../plugins/composio/client.ts";
+import { DEFAULT_BASE, mcpAddress } from "../plugins/composio/client.ts";
 import { fakeSecurity, makeHouse, openRuntime, persona, sleep } from "./helpers.ts";
 
 const TOKEN = "t".repeat(64);
@@ -90,7 +90,7 @@ async function fakeComposio() {
 	return { seen, state, base: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}/api/v3.1`, close: () => server.closeAllConnections() ?? server.close() };
 }
 
-async function start() {
+async function start(mode: "configured" | "listed" = "configured") {
 	const fake = await fakeComposio();
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pibots-composio-"));
 	const file = path.join(dir, "config", "connections.json");
@@ -98,11 +98,18 @@ async function start() {
 	fs.writeFileSync(file, JSON.stringify({ connections: {} }), { mode: 0o600 });
 	const store = keychainStore({ bin: fakeSecurity(dir), timeoutMs: 500 });
 	const port = await freePort();
-	const house = makeHouse({ dev: persona("D.", "  session: fresh\n"), chief: persona("C.") }, `port: ${port}\ncomposio:\n  base_url: ${fake.base}\n  user_id: tester\n`);
-	const stateFile = path.join(dir, "config", "composio.json");
-	const logoFetch = (async () => new Response(Buffer.from("PNG"), { headers: { "content-type": "image/png" } })) as unknown as typeof fetch;
 	const pdir = path.join(import.meta.dirname, "..", "plugins", "composio");
-	const load: PluginLoad = { spec: pdir, path: pdir, entry: path.join(pdir, "index.ts"), ui: path.join(pdir, "ui"), plugin: composioPlugin({ stateFile, fetcher: ((u: URL | string, i?: RequestInit) => (String(u).startsWith("https://logos.example/") ? logoFetch(u, i) : fetch(u, i))) as typeof fetch }), state: "loaded" };
+	const config = mode === "listed" ? `plugins:\n  - ${pdir}\n` : `composio:\n  base_url: ${fake.base}\n  user_id: tester\n`;
+	const house = makeHouse({ dev: persona("D.", "  session: fresh\n"), chief: persona("C.") }, `port: ${port}\n${config}`);
+	const stateFile = path.join(dir, "config", "composio.json");
+	const fetcher = (async (u: URL | string, i?: RequestInit) => {
+		const url = String(u);
+		if (url.startsWith("https://logos.example/")) return new Response(Buffer.from("PNG"), { headers: { "content-type": "image/png" } });
+		const base = mode === "listed" ? DEFAULT_BASE : fake.base;
+		assert.ok(url.startsWith(base + "/"));
+		return fetch(fake.base + url.slice(base.length), i);
+	}) as typeof fetch;
+	const load: PluginLoad = { spec: pdir, path: pdir, entry: path.join(pdir, "index.ts"), ui: path.join(pdir, "ui"), plugin: composioPlugin({ stateFile, fetcher }), state: "loaded" };
 	const { rt } = await openRuntime(house, [], { plugins: [load], connections: { config: readConnections(file), secrets: store, file }, mcp: { config: { file: "(test)", servers: new Map(), skipped: [] } } });
 	const web: Web = await listen({ ...rt.config, port }, TOKEN);
 	web.attach(rt);
@@ -138,6 +145,21 @@ test("the bots.yaml block, the app name and the definition", () => {
 	assert.equal(appName("googlecalendar"), "composio-googlecalendar");
 	assert.equal(appName("a".repeat(30)), undefined, "a connection name is at most 32");
 	assert.deepEqual(definition("Gmail", "https://x/mcp", ["A"]), { type: "mcp", url: "https://x/mcp", description: "Gmail through Composio", auth: { kind: "header", name: "x-api-key" }, reads: ["A"] });
+});
+
+test("Composio listed in plugins without a composio block starts and checks the key at the default API", async () => {
+	const s = await start("listed");
+	try {
+		const status = await s.plug("status");
+		assert.equal(status.status, 200, JSON.stringify(status.body));
+		assert.equal(status.body.key, false);
+		assert.equal((await s.plug("toolkits")).status, 409);
+		assert.equal((await s.plug("key", { method: "POST", body: { value: KEY } })).status, 200);
+		assert.equal((await s.plug("toolkits")).status, 200);
+		assert.deepEqual(s.fake.seen, ["GET /toolkits", "GET /toolkits"]);
+	} finally {
+		await s.close();
+	}
 });
 
 test("key, catalogue, Connect, sign-in, app; given to a bot from Apps with the card's sentences first; a held app stays; removing clears Composio", async () => {

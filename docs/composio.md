@@ -4,6 +4,8 @@
 
 ## Turn it on
 
+Add Composio in Settings under Plugins. This lists its folder in `plugins:` and uses the defaults. You can also turn it on with this block in bots.yaml.
+
 ```yaml
 composio: {}
 ```

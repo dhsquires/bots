@@ -76,7 +76,7 @@ export function definition(name: string, url: string, reads: string[]): Record<s
 }
 
 export function start(env: ServiceEnv, opts: { stateFile?: string; fetcher?: typeof fetch } = {}) {
-	const cfg = env.config as ComposioConfig;
+	const cfg = (env.config as ComposioConfig | undefined) ?? { baseUrl: DEFAULT_BASE };
 	if (!env.apps || !env.secret) throw new Error("composio needs the apps seam (apps: true)");
 	const apps = env.apps;
 	const secret = env.secret;
