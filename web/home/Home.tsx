@@ -6,6 +6,7 @@ import {
 	passedHere, pluginSections, plural, replyTo, runLink, runOwner, runWho, S, scrollToMessage, sendTo, setPaused, soon, soonAt, unmute, spendNotes, stateOf, statusWord,
 	today, ulidDay, unreadFailures, unreadNotices, who, type Approval, type Message, type PersonaFull, type Spend, type SurfaceRow,
 } from "../lib/index.ts";
+import { Reorder, useBotMenu } from "../shell/MenuOrder.tsx";
 import { Avatar } from "../shell/Avatar.tsx";
 import { Icon } from "../shell/Icon.tsx";
 import { DomHost } from "../shell/DomHost.tsx";
@@ -479,9 +480,10 @@ export function BotsBar() {
 	const h = useHouse();
 	useUi();
 	const n = h.personas.length;
+	const bots = useBotMenu(h);
 	return (
 		<div className="bar">
-			<div className="row"><div className="t"><h1>Bots</h1><div className="line">{n ? plural(n, "bot") + " in this house" : "None yet"}</div></div></div>
+			<div className="row"><div className="t"><h1>Bots</h1><div className="line">{n ? plural(n, "bot") + " in this house" : "None yet"}</div></div><Reorder {...bots} /></div>
 		</div>
 	);
 }
@@ -496,9 +498,9 @@ function AddBot() {
 export function BotsMain() {
 	const h = useHouse();
 	useUi();
-	const personas = h.personas as PersonaFull[];
+	const bots = useBotMenu(h);
+	const personas = bots.rows.filter((row) => row.persona);
 	const n = personas.length;
-	const broken = Object.keys(h.errors).filter((id) => !personas.some((p) => p.id === id));
 	return (
 		<main className="bots">
 			{/* At desktop width the pane lists the bots, so the page asks to pick one; a phone has no pane and shows the list (pages.css). */}
@@ -509,25 +511,25 @@ export function BotsMain() {
 				{n ? <a className="btn soft" href="#/"><Icon name="compose" size={16} />New message</a> : null}
 				<AddBot />
 			</div>
-			{n || broken.length ? (
+			{bots.rows.length ? (
 				<div className="list">
-					{personas.map((p) => {
+					{bots.rows.map(({ id, name, persona: p }) => {
+						if (!p) return (
+							<a key={id} className="item bot-row" href={chatHref(id)}><Avatar id={id} size="lg" state="failed" live /><div><div className="head"><span className="name">{id}</span><span className="accent">persona.md has an error</span></div></div></a>
+						);
 						const st = stateOf(p);
 						const unread = Math.max(p.unread, h.surfaces.filter((x) => x.persona === p.id).length);
 						return (
 							<a key={p.id} className="item bot-row" href={chatHref(p.id)}>
 								<Avatar id={p.id} size="lg" state={faceOf(p, unread)} live />
 								<div>
-									<div className="head"><span className="name">{who(p.id)}</span><span className={st.hot ? "accent" : ""}>{st.text}</span></div>
+									<div className="head"><span className="name">{name}</span><span className={st.hot ? "accent" : ""}>{st.text}</span></div>
 									{p.description ? <div className="muted clamp c2">{p.description}</div> : null}
 								</div>
 								{unread > 0 ? <span className="unread" aria-label={plural(unread, "unread message")}>{unread > 99 ? "99+" : String(unread)}</span> : null}
 							</a>
 						);
 					})}
-					{broken.map((id) => (
-						<a key={id} className="item bot-row" href={chatHref(id)}><Avatar id={id} size="lg" state="failed" live /><div><div className="head"><span className="name">{id}</span><span className="accent">persona.md has an error</span></div></div></a>
-					))}
 				</div>
 			) : (
 				<div className="empty">No bots yet.</div>
