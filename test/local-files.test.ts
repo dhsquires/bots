@@ -478,3 +478,62 @@ test("a folder card upgrades only that bot and honors its existing Off exception
 	assert.ok(listGranted(store, "news", key).includes("report.txt"));
 	assert.throws(() => openGranted(store, "news", key + "report.txt"), /Names only/);
 });
+
+test("disk discovery lists visible names, allows an item request and never a disk request", async () => {
+	const { house, store, dir, own } = setup();
+	setAccess(store, null, "/", "disk", "names", null);
+	const [key] = localPaths(store, "desk");
+	assert.match(key, /\/Computer\/$/);
+	assert.equal(localPaths(store, "news")[0], key);
+	assert.ok(!listGranted(store, "desk", key).includes("dev/"));
+	const names = listGranted(store, "desk", key + dir.slice(1) + "/");
+	assert.deepEqual(names, ["notes.txt", "shared.md"]);
+	const file = key + own.slice(1);
+	assert.throws(() => openGranted(store, "desk", file), /Names only/);
+	assert.throws(() => writeGranted(store, "desk", file, "no"), /Names only/);
+	const [bad, good] = await callTools(house, "desk", [["local_request_access", request(key)], ["local_request_access", request(file)]]);
+	assert.match(bad.text, /Cannot request/);
+	assert.match(good.text, /approval/);
+	const [card] = readPendingCards(house);
+	assert.ok(card.request?.includes(own));
+	const { rt } = await openRuntime(house);
+	try {
+		assert.equal((await rt.answerApproval(card.id, { decision: "once", hash: card.hash }, true)).status, 202);
+		await until(() => readCard(house, card.id)?.done === true, 8000, "file approval");
+	} finally { await rt.close(); }
+	const [, personal] = localPaths(store, "desk");
+	const opened = openGranted(store, "desk", personal);
+	try { assert.equal(fs.readFileSync(opened.fd, "utf8"), "desk only"); } finally { fs.closeSync(opened.fd); }
+	assert.throws(() => openGranted(store, "news", file), /Names only/);
+});
+
+test("disk defaults keep specific rules and cannot enter the house, hidden paths or links", () => {
+	const { house, store, dir, own, shared } = setup();
+	setAccess(store, null, "/", "disk", "read", null);
+	const [all] = ownerFiles(store).grants;
+	const [key] = localPaths(store, "desk");
+	setAccess(store, null, own, "file", "off", all.id);
+	setAccess(store, "desk", "/", "disk", "readwrite", all.id);
+	const [disk] = localPaths(store, "desk");
+	assert.notEqual(key, disk);
+	const prefix = disk + dir.slice(1) + "/";
+	fs.symlinkSync(shared, path.join(dir, "link"));
+	fs.writeFileSync(path.join(dir, ".hidden"), "private");
+	assert.deepEqual(listGranted(store, "desk", prefix), ["shared.md"]);
+	const root = fs.realpathSync(house.root).slice(1);
+	assert.ok(!listGranted(store, "desk", disk + path.dirname(root) + "/").includes(path.basename(root) + "/"));
+	assert.throws(() => listGranted(store, "desk", disk + root + "/"));
+	for (const target of [disk + root + "/bots.yaml", disk + root + "/created", prefix + "notes.txt", prefix + "link", prefix + ".hidden", prefix + "../shared.md"]) {
+		assert.throws(() => openGranted(store, "desk", target));
+		assert.throws(() => writeGranted(store, "desk", target, "no"));
+	}
+	assert.throws(() => writeGranted(store, "news", key + shared.slice(1), "no"), /read only/);
+	writeGranted(store, "desk", prefix + "new/report.txt", "ok");
+	assert.equal(fs.readFileSync(path.join(dir, "new/report.txt"), "utf8"), "ok");
+	const direct = ownerFiles(store).grants.find(g => g.persona === "desk")!;
+	setAccess(store, "desk", "/", "disk", "off", direct.id);
+	assert.deepEqual(localPaths(store, "desk"), []);
+	assert.throws(() => writeGranted(store, "desk", prefix + "shared.md", "no"));
+	assert.deepEqual(localPaths(store, "news"), [key]);
+	assert.equal(fs.readFileSync(shared, "utf8"), "everyone");
+});

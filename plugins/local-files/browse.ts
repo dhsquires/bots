@@ -3,10 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expandHome, pathChecker, withPinnedPath } from "../../src/plugin-util.ts";
-import { childName, clean, ownerAccess, type Store } from "./grants.ts";
+import { childName, clean, devices, ownerAccess, type Store } from "./grants.ts";
 
 const pageSize = 60;
-const devices = /^\/(dev|proc|sys)(\/|$)/i;
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 export function browse(house: Store, persona: string | null, query: Readonly<Record<string, string>>) {
@@ -35,7 +34,7 @@ export function browse(house: Store, persona: string | null, query: Readonly<Rec
 			const { real, ancestor } = check(target);
 			if (real !== target && !(ancestor && d.isDirectory())) continue;
 			if (d.isFile() && fs.lstatSync(dir === "/" ? target : d.name, { throwIfNoEntry: false })?.nlink !== 1) continue;
-			items.push({ path: target, kind: d.isDirectory() ? "folder" : "file", locked: !!ancestor, rule: access(target) });
+			items.push({ path: target, kind: d.isDirectory() ? "folder" : "file", locked: !!ancestor || /^\/System$/i.test(target), rule: access(target) });
 		}
 		return { home, path: dir, current: policy.real ? { path: dir, kind: "folder", rule: access(dir) } : null,
 			items, next: i < entries.length ? i : null };

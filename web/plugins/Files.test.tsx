@@ -32,7 +32,15 @@ async function page(local = true) {
 		await act(async () => { s.root.querySelector<HTMLElement>('[aria-label="' + label + '"]')!.click(); });
 		await settle(6);
 	};
-	return { ...s, click, posts: () => s.calls.filter((x) => x.method === "POST" && x.path.endsWith("/grants")) };
+	const choose = async (label: string, value: string) => {
+		const select = s.root.querySelector<HTMLSelectElement>('[aria-label="' + label + '"]')!;
+		await act(async () => {
+			select.value = value;
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+		await settle(6);
+	};
+	return { ...s, click, choose, posts: () => s.calls.filter((x) => x.method === "POST" && x.path.endsWith("/grants")) };
 }
 
 test("Setup browses without sharing and switches off inherited access for the selected bot alone", async () => {
@@ -43,7 +51,7 @@ test("Setup browses without sharing and switches off inherited access for the se
 	await s.click("Open Docs");
 	expect(s.posts()).toHaveLength(0);
 	expect(s.calls.some((x) => x.path.includes("browse?path=%2Fhome%2FDocs&persona=ops"))).toBe(true);
-	await s.click("Access to notes.txt");
+	await s.choose("Access level for notes.txt", "off");
 	expect(s.posts().map((x) => x.body)).toEqual([{ ...file, action: "set", persona: "ops", mode: "off", previous: "shared", confirmAll: false }]);
 });
 
@@ -55,13 +63,14 @@ test("Settings starts on All bots and a remote browser gets only the saved rules
 		expect(s.text()).toContain("/home/Docs");
 		expect(s.root.querySelector<HTMLSelectElement>(".lf-scope select")?.value).toBe(local ? "" : undefined);
 		expect(s.calls.some((x) => x.path.includes("/browse?"))).toBe(local);
-		expect(!!s.root.querySelector(".lf-page [role=switch]")).toBe(local);
+		expect(s.root.querySelector(".lf-page [role=switch]")).toBeNull();
+		expect(!!s.root.querySelector(".lf-disk select")).toBe(local);
 		expect(s.posts()).toHaveLength(0);
 	}
 });
 
 for (const route of ["#/settings/plugin/local-files/access", "#/p/ops/setup/plugin/local-files/files"]) {
-	test("separate branches, extra pages and scroll survive a switch and refresh at " + route, async () => {
+	test("separate branches, extra pages and scroll survive a permission change and refresh at " + route, async () => {
 		const s = await page();
 		await s.go(route);
 		await settle(10);
@@ -76,10 +85,10 @@ for (const route of ["#/settings/plugin/local-files/access", "#/p/ops/setup/plug
 		expect(find("Contents of Work")).toBeTruthy();
 		expect(find("Contents of Photos")).toBeTruthy();
 		expect(s.posts()).toHaveLength(0);
-		const toggle = find("Access to extra.txt")!;
-		await s.click("Access to extra.txt");
+		const select = find("Access level for extra.txt")!;
+		await s.choose("Access level for extra.txt", "off");
 		expect(s.posts()[0].body.path).toBe("/home/Docs/extra.txt");
-		expect(find("Access to extra.txt")).toBe(toggle);
+		expect(find("Access level for extra.txt")).toBe(select);
 		expect(find("Contents of Home")).toBe(list);
 		expect(list.scrollTop).toBe(135);
 		for (const name of ["Docs", "Work", "Photos"]) expect(find("Collapse " + name)?.getAttribute("aria-expanded")).toBe("true");
@@ -98,14 +107,14 @@ for (const route of ["#/settings/plugin/local-files/access", "#/p/ops/setup/plug
 }
 
 for (const all of [false, true]) {
-	test("switching on grants names only " + (all ? "after confirming All bots" : "in one click for a bot"), async () => {
+	test("the dropdown grants names only " + (all ? "after confirming All bots" : "directly for a bot"), async () => {
 		const s = await page();
 		await s.go(all ? "#/settings/plugin/local-files/access" : "#/p/ops/setup/plugin/local-files/files");
 		await settle(10);
 		const select = s.root.querySelector<HTMLSelectElement>('[aria-label="Access level for Photos"]')!;
 		expect(select.value).toBe("off");
 		expect(Array.from(select.options, o => o.textContent)).toEqual(["Off", "Names only", "Read only", "Read/write"]);
-		await s.click("Access to Photos");
+		await s.choose("Access level for Photos", "names");
 		if (all) {
 			expect(s.posts()).toHaveLength(0);
 			expect(s.text()).toContain("Every current and future bot");
@@ -114,5 +123,21 @@ for (const all of [false, true]) {
 			await settle(6);
 		}
 		expect(s.posts().map(x => x.body)).toEqual([{ path: "/home/Photos", kind: "folder", mode: "names", persona: all ? null : "ops", previous: null, action: "set", confirmAll: all }]);
+	});
+}
+
+for (const all of [false, true]) {
+	test("full disk starts off and requires explicit confirmation for " + (all ? "all bots" : "one bot"), async () => {
+		const s = await page();
+		await s.go(all ? "#/settings/plugin/local-files/access" : "#/p/ops/setup/plugin/local-files/files");
+		await settle(10);
+		expect(s.root.querySelector<HTMLSelectElement>(".lf-disk select")?.value).toBe("off");
+		await s.choose("Full disk access", "readwrite");
+		expect(s.posts()).toHaveLength(0);
+		expect(s.text()).toContain("including mounted volumes");
+		const allow = [...s.root.querySelectorAll("button")].find(b => b.textContent === "Allow read/write")!;
+		await act(async () => allow.click());
+		await settle(6);
+		expect(s.posts().map(x => x.body)).toEqual([{ path: "/", kind: "disk", mode: "readwrite", persona: all ? null : "ops", previous: null, action: "set", confirmAll: all, confirmDisk: true }]);
 	});
 }

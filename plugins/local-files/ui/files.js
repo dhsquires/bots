@@ -13,7 +13,13 @@ function symbol(folder) {
     h("path", { d: folder ? "M2 6Q2 4 4 4H10L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z" : "M5 3H14L19 8V21H5ZM14 3V8H19M8 12H16M8 16H14" }));
 }
 
-// Keep the switch anchored if the new permission changes row heights (especially on phones).
+function level(name, mode, busy, change, ref) {
+  return h("select", { ref, value: mode, "aria-label": name, "aria-disabled": busy,
+    onChange: e => { if (!busy) change(e.target.value); } },
+    ...Object.entries(modeLabel).map(([value, label]) => h("option", { key: value, value }, label)));
+}
+
+// Keep the dropdown anchored if the new permission changes row heights (especially on phones).
 function Entry({ item, tree }) {
   const { path, kind, locked, rule } = item;
   const { persona, grants, busy, expanded, toggle, save } = tree;
@@ -22,7 +28,7 @@ function Entry({ item, tree }) {
   const open = folder && expanded.has(path);
   const mode = rule?.mode || "off";
   const on = mode !== "off";
-  const source = rule && (rule.persona !== persona ? "All bots" : rule.path !== path ? "From " + nameOf(rule.path) : persona ? "This bot" : "");
+  const source = rule && (rule.persona !== persona ? "All bots" : rule.kind === "disk" ? "Full disk" : rule.path !== path ? "From " + nameOf(rule.path) : persona ? "This bot" : "");
   const inside = folder && grants.filter(g => g.persona === persona && g.path.startsWith(path + "/") && g.mode !== "off").length;
   const hint = [locked ? "Browse only" : source, rule && !on ? "Off" : "", inside ? inside + " shared inside" : ""].filter(Boolean).join(" · ");
   const title = h("span", { className: "lf-title" }, h("bdi", null, name), hint && h("small", null, hint));
@@ -46,10 +52,7 @@ function Entry({ item, tree }) {
         : h("div", { className: "lf-name lf-file" }, symbol(false), title),
       open && button(h(Icon, { name: "search", size: 16 }), () => setFiltering(!filtering),
         { className: "lf-find", title: "Filter " + name, "aria-label": "Filter " + name, "aria-pressed": filtering }),
-      !locked && h("select", { value: mode, "aria-label": "Access level for " + name, "aria-disabled": busy,
-        onChange: e => change(e.target.value) }, h("option", { value: "off" }, "Off"), h("option", { value: "names" }, "Names only"), h("option", { value: "read" }, "Read only"), h("option", { value: "readwrite" }, "Read/write")),
-      !locked && h("input", { className: "lf-switch", ref: control, type: "checkbox", role: "switch", checked: on, "aria-disabled": busy,
-        "aria-label": "Access to " + name, onChange: () => change(on ? "off" : "names") })),
+      !locked && level("Access level for " + name, mode, busy, change, control)),
     open && h(Directory, { path, tree, filtering }));
 }
 
@@ -134,6 +137,7 @@ export default function LocalFiles() {
   const who = id => id === null ? "All bots" : bots.find(b => b.id === id)?.name || id;
   const relevant = g => !fixed || g.persona === null || g.persona === fixed;
   const rules = grants.filter(relevant);
+  const disk = grants.find(g => g.kind === "disk" && g.persona === persona) || grants.find(g => g.kind === "disk" && g.persona === null);
   const events = history.filter(relevant);
   function go(target) {
     setFocus(target);
@@ -153,15 +157,21 @@ export default function LocalFiles() {
     finally { setBusy(false); }
   }
 
-  function save({ kind, path, rule }, mode, remember) {
+  function save({ kind, path, rule }, mode, remember = () => {}) {
     const all = persona === null;
     const writes = mode === "readwrite";
     const run = () => {
       remember();
-      return change({ action: "set", persona, path, kind, mode, previous: rule?.id ?? null, confirmAll: all });
+      return change({ action: "set", persona, path, kind, mode, previous: rule?.id ?? null, confirmAll: all, ...(kind === "disk" && { confirmDisk: true }) });
     };
-    if (mode === "off" || (!writes && !all)) return run();
+    if (mode === "off" || (kind !== "disk" && !writes && !all)) return run();
     const target = all ? "Every current and future bot, including Admin," : who(persona);
+    if (kind === "disk") {
+      const action = writes ? "read, create and overwrite text" : mode === "read" ? "read file contents" : "see file and folder names and request access";
+      return confirm({ id: "local-disk", title: "Full disk access · " + modeLabel[mode],
+        body: target + " can " + action + " across this computer, including mounted volumes and future files. This applies to scheduled runs until changed. File and folder rules still apply. Hidden and protected locations and links stay excluded.",
+        confirm: "Allow " + modeLabel[mode].toLowerCase(), cancel: "Cancel", danger: writes, run });
+    }
     const permission = writes ? " can create or overwrite text" : " can read text";
     const discovery = mode === "names";
     confirm({
@@ -178,9 +188,9 @@ export default function LocalFiles() {
     confirm({ id: "local-reset", title: "Remove this rule?",
       body: "Removing the rule for " + g.path + " may restore inherited access, including writes, for " +
         (all ? "every current and future bot, including Admin" : who(g.persona)) + ".",
-      confirm: "Remove rule", cancel: "Cancel", danger: true, run: () => change({ action: "revoke", id: g.id, confirmAll: all }) });
+      confirm: "Remove rule", cancel: "Cancel", danger: true, run: () => change({ action: "revoke", id: g.id, confirmAll: all, ...(g.kind === "disk" && { confirmDisk: true }) }) });
   }
-  const label = g => who(g.persona) + " · " + (g.kind === "folder" ? "Folder" : "File") + " · " + modeLabel[g.mode];
+  const label = g => who(g.persona) + " · " + (g.kind === "disk" ? "Full disk" : g.kind === "folder" ? "Folder" : "File") + " · " + modeLabel[g.mode];
   return h("div", { className: "lf-page", ref: top },
     h("div", { className: "lf-scope" },
       fixed || !local ? h("strong", null, fixed ? "Access for " + who(fixed) : "Access for all bots")
@@ -190,18 +200,22 @@ export default function LocalFiles() {
         saved.current.open = true;
         saved.current.scrollIntoView({ block: "nearest" });
       })),
-    local ? h("p", { className: "muted" }, "Switch on for names only. Bots can request access through Approvals. Choose Read only or Read/write to share contents. ",
+    local ? h("p", { className: "muted" }, "Choose Names only to let bots find files and request access through Approvals. ",
       persona ? "This bot’s rules override All bots." : "All bots includes Admin and future bots. Personal rules still apply.")
       : h("p", { className: "muted" }, "View only. Browse and change access on an owner device."),
     error && h("p", { className: "error-line", role: "alert" }, error),
+    local && h("div", { className: "lf-row lf-disk" },
+      h("div", { className: "lf-title" }, "Full disk access",
+        h("small", null, disk && disk.persona !== persona ? "From All bots · File and folder rules take priority" : "Default for all visible files and folders")),
+      level("Full disk access", disk?.mode || "off", busy, mode => save({ kind: "disk", path: "/", rule: disk }, mode))),
     local && h(Browser, { persona, busy, save, grants, focus, back: () => go(null) }),
-    local && h("p", { className: "muted lf-note" }, "Folders include subfolders and future files. Separate rules stay in effect. Hidden entries and links are excluded."),
+    local && h("p", { className: "muted lf-note" }, "Folders include subfolders and future files. Separate rules stay in effect. Hidden and protected locations and links are excluded. System permissions still apply."),
     h("details", { className: "lf-saved", ref: saved, open: local ? undefined : true },
       h("summary", null, "Saved rules (" + rules.length + ")"),
       !rules.length && h("p", { className: "muted" }, "No files shared yet."),
       h("ul", null, ...rules.map(g => h("li", { className: "lf-row", key: g.id },
         h("div", { className: "lf-title" }, label(g), h("code", null, g.path)),
-        local && button("Show", () => show(g)),
+        local && g.kind !== "disk" && button("Show", () => show(g)),
         local && (!fixed || fixed === g.persona) && button("Remove rule", () => reset(g)))))),
     events.length > 0 && h("details", null, h("summary", null, "Recent changes"),
       h("ol", null, ...events.map((g, i) => h("li", { key: i },

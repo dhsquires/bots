@@ -29,6 +29,8 @@
 .lf-page .lf-find { display: flex; padding: 7px; background: transparent; border: 0; border-radius: 8px; color: var(--muted); cursor: pointer; }
 .lf-find:hover, .lf-find[aria-pressed=true] { background: var(--brand-tint); color: var(--brand); }
 .lf-row { padding: 6px 14px; min-height: 54px; box-sizing: border-box; font-size: 15px; }
+.lf-disk { background: var(--bg); border: 1px solid var(--rule); border-radius: 14px; margin-bottom: 12px; }
+.lf-row select { flex: none; }
 .lf-row:focus-within { background: var(--tint); }
 .lf-row:has(.lf-folder[aria-expanded=true]) { background: color-mix(in srgb, var(--brand-tint) 42%, var(--bg)); }
 .lf-folder svg:first-child { transform: rotate(-90deg); }
@@ -44,10 +46,6 @@
 .lf-folder svg, .lf-folder:hover bdi { color: var(--brand); }
 .lf-folder svg:first-child { color: var(--muted); }
 .lf-title small { display: block; color: var(--muted); font-size: 12px; }
-.lf-page .lf-switch { flex: none; position: relative; appearance: none; -webkit-appearance: none; margin: 6px 0; width: 44px; height: 26px; border: 0; padding: 0; border-radius: 99px; background: color-mix(in srgb, var(--fg) 48%, var(--tint-2)); cursor: pointer; }
-.lf-switch::before { content: ""; position: absolute; background: white; width: 20px; height: 20px; border-radius: 50%; top: 3px; left: 3px; box-shadow: 0 1px 2px rgb(0 0 0 / .3); }
-.lf-page .lf-switch:checked { background: var(--ok); }
-.lf-switch:checked::before { transform: translateX(18px); }
 .lf-empty { padding: 24px 14px; text-align: center; color: var(--muted); }
 .lf-note, .lf-page details { font-size: 14px; }
 .lf-page summary { padding: 8px 0; font-weight: 500; cursor: pointer; }
@@ -61,12 +59,6 @@
   .lf-file { padding-left: 21px; }
   .lf-page .lf-children { margin-left: 13px; }
   .lf-children .lf-children .lf-children .lf-children { margin-left: 2px; }
-  .lf-row:has(select):has(.lf-find) { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .lf-row:has(.lf-find) .lf-switch { grid-column: 3; }
-  .lf-row .lf-find { grid-row: 1; grid-column: 2; }
-  .lf-row:has(select) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
-  .lf-row select { grid-column: 1; grid-row: 2; justify-self: start; margin-left: 21px; grid-column-end: -1; }
-  .lf-row .lf-switch { grid-column: 2; grid-row: 1; }
   .lf-row select { font-size: 13px; padding: 7px 2px; }
   .lf-bar { padding: 8px; gap: 6px; font-size: 13px; }
   .lf-list { max-height: 51vh; }

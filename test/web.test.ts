@@ -891,6 +891,17 @@ test("local files list remotely after sign-in, while changes need an owner devic
 		const reset = { action: "revoke", id: disabled.grants.find((x) => x.mode === "off")!.id };
 		assert.equal((await post(reset)).status, 400);
 		assert.equal((await post({ ...reset, confirmAll: true })).status, 200);
+		const disk = { ...toggle, path: "/", kind: "disk", mode: "names", confirmAll: true };
+		assert.equal((await post(disk)).status, 400);
+		assert.equal((await remote({ ...disk, confirmDisk: true })).status, 403);
+		assert.equal((await post({ ...disk, action: "grant", confirmDisk: true })).status, 400);
+		assert.equal((await post({ ...disk, confirmDisk: true, confirmAll: false })).status, 400);
+		const grantedDisk = await post({ ...disk, confirmDisk: true });
+		assert.equal(grantedDisk.status, 200);
+		const state = await grantedDisk.json() as { grants: { kind: string; id: string }[] };
+		const previous = state.grants.find(g => g.kind === "disk")!.id;
+		assert.equal((await post({ ...disk, previous, mode: "readwrite", kind: "folder" })).status, 400);
+		assert.equal((await post({ ...update, id: previous, confirmAll: true })).status, 400);
 	} finally {
 		await web.close();
 		await rt.close();

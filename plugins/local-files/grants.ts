@@ -2,10 +2,12 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { checkPath, expandHome, hasHidden, PERSONA, ulid, withPinnedPath, writeAtomic } from "../../src/plugin-util.ts";
+import { checkPath, expandHome, hasHidden, pathChecker, PERSONA, ulid, withPinnedPath, writeAtomic } from "../../src/plugin-util.ts";
 
 export type Store = { root: string; dataDir: string };
-type Kind = "file" | "folder";
+type Kind = "file" | "folder" | "disk";
+const validKind = (kind: unknown, input: string): kind is Kind =>
+	input === "/" ? kind === "disk" : kind === "folder" || kind === "file";
 type Mode = "names" | "read" | "readwrite";
 const validMode = (m: unknown): m is Mode => m === "names" || m === "read" || m === "readwrite";
 type Grant = { kind: Kind; mode: Mode | "off"; id: string; persona: string | null; bot?: string; path: string; identity: string };
@@ -25,7 +27,7 @@ function load(house: Store): State {
 		// The original individual-file entries stay read only.
 		for (const g of data.grants) {
 			if (g.kind === undefined && g.mode === undefined) Object.assign(g, { kind: "file", mode: "read" });
-			if ((g.kind !== "file" && g.kind !== "folder") || (g.mode !== "off" && !validMode(g.mode))) throw new Error();
+			if (!validKind(g.kind, g.path) || (g.mode !== "off" && !validMode(g.mode))) throw new Error();
 		}
 		return data;
 	} catch (err) {
@@ -79,6 +81,7 @@ function openFile(name: string, write: boolean, create: boolean, expected?: stri
 }
 
 function rootIdentity(house: Store, real: string, kind: Kind, mode: Mode) {
+	if (kind === "disk" && real === "/") return identify(fs.statSync("/", { bigint: true }));
 	return withPinnedPath(house.root, real, { folder: kind === "folder" }, (name) => {
 		if (kind === "folder") {
 			fs.accessSync(".", fs.constants.R_OK | fs.constants.X_OK | (mode === "readwrite" ? fs.constants.W_OK : 0));
@@ -96,6 +99,10 @@ function rootIdentity(house: Store, real: string, kind: Kind, mode: Mode) {
 }
 
 function checkedGrant(house: Store, persona: string | null, input: string, kind: Kind, mode: Mode): Grant {
+	if (kind === "disk") {
+		if (input !== "/") throw new Error("Invalid disk root.");
+		return { kind, mode, id: ulid(), persona, path: "/", identity: rootIdentity(house, "/", kind, mode), ...(persona ? { bot: botIdentity(house, persona) } : {}) };
+	}
 	const absolute = expandHome(input);
 	if (!path.isAbsolute(absolute) || !clean(input) || input.split("/").includes(".."))
 		throw new Error("Enter a full path starting with / or ~/. Leave out parent directory steps (..).");
@@ -103,7 +110,7 @@ function checkedGrant(house: Store, persona: string | null, input: string, kind:
 	if (!real) throw new Error("This path " + why + ".");
 	const st = fs.lstatSync(path.resolve(absolute));
 	if (!clean(real) || (kind === "file" ? !st.isFile() : !st.isDirectory())) throw new Error("Choose an existing " + kind + " without a link.");
-	if (/^\/(dev|proc|sys)(\/|$)/.test(real)) throw new Error("Choose a location outside system devices.");
+	if (devices.test(real) || /^\/System$/i.test(real)) throw new Error("Choose a location outside system devices.");
 	const identity = rootIdentity(house, real, kind, mode);
 	return { kind, mode, id: ulid(), persona, path: real, identity, ...(persona ? { bot: botIdentity(house, persona) } : {}) };
 }
@@ -126,7 +133,7 @@ export function changeMode(house: Store, id: string, mode: unknown, confirmAll =
 	if (g.mode === "off") throw new Error("Enable access from the file browser.");
 	if (mode === "readwrite" || (g.mode === "names" && mode === "read")) {
 		if (g.persona === null && !confirmAll) throw new Error("Confirm access for every current and future bot.");
-		if (checkPath(house.root, g.path).real !== g.path || rootIdentity(house, g.path, g.kind, mode) !== g.identity) throw new Error(unavailable);
+		if ((g.kind !== "disk" && checkPath(house.root, g.path).real !== g.path) || rootIdentity(house, g.path, g.kind, mode) !== g.identity) throw new Error(unavailable);
 	}
 	// Invalidate earlier keys, including those on approval cards, even if permission is later restored.
 	g.id = ulid();
@@ -143,12 +150,12 @@ export function removeFiles(house: Store, match: (g: Grant) => boolean) {
 	return true;
 }
 
-const shown = (g: Grant) => `/local/${g.id}/${path.basename(g.path)}`;
+const shown = (g: Grant) => `/local/${g.id}/${g.kind === "disk" ? "Computer" : path.basename(g.path)}`;
 // Personal rules beat shared rules. Within one scope the nearest rule wins. Only a restriction
 // may match a case or Unicode alias, so a comparison alone can never authorize another path.
 const fold = (s: string) => s.normalize("NFD").toUpperCase();
 function covers(g: Grant, target: string) {
-	return target === g.path || ((g.kind === "folder" || g.mode === "off") && target.startsWith(g.path + "/"));
+	return g.kind === "disk" || target === g.path || ((g.kind === "folder" || g.mode === "off") && target.startsWith(g.path + "/"));
 }
 
 function scoped(house: Store, all: Grant[], persona: string | null) {
@@ -160,16 +167,18 @@ function effective(rules: Grant[], target: string) {
 	let best: Grant | undefined;
 	for (const g of rules) {
 		if (!covers(g, target)) continue;
-		if (!best || (best.persona === null && g.persona !== null) ||
+		// A disk rule supplies the default only. Even a shared file exception beats a personal disk rule.
+		if (best && best.kind !== "disk" && g.kind === "disk") continue;
+		if (!best || (best.kind === "disk" && g.kind !== "disk") || (best.persona === null && g.persona !== null) ||
 			(g.persona === best.persona && g.path.length > best.path.length)) best = g;
 	}
 	return best;
 }
 
-// An off switch removes the direct grant. When that would expose inherited access, keep a
+// Selecting Off removes the direct grant. When that would expose inherited access, keep a
 // path exclusion instead. Check the displayed rule so a stale click cannot replace a newer one.
 export function setAccess(house: Store, persona: string | null, input: string, kind: unknown, mode: unknown, previous: unknown, expected?: string) {
-	if ((kind !== "file" && kind !== "folder") || (mode !== "off" && !validMode(mode))) throw new Error("Choose a file or folder and an access level.");
+	if (!validKind(kind, input) || (mode !== "off" && !validMode(mode))) throw new Error("Choose a file or folder and an access level.");
 	const state = load(house);
 	const rules = scoped(house, state.grants, persona);
 	const active = effective(rules, input);
@@ -217,7 +226,7 @@ export function localPaths(house: Store, persona: string | undefined, label = fa
 	const grants = allowed(house, persona);
 	return grants.filter((g) => g.mode !== "off").map((g) => {
 		const mode = restricted(grants, g, g.path, "read") ? "[names only] " : restricted(grants, g, g.path, "readwrite") ? "" : "[read/write] ";
-		return (label ? mode : "") + shown(g) + (g.kind === "folder" ? "/" : "");
+		return (label ? mode : "") + shown(g) + (g.kind !== "file" ? "/" : "");
 	});
 }
 
@@ -226,7 +235,8 @@ function restricted(grants: Grant[], g: Grant, target: string, need: Mode) {
 	const key = fold(target);
 	return grants.some((other) => {
 		if (level[other.mode] >= level[need]) return false;
-		if (g.persona !== null && other.persona === null) return false;
+		if (other.kind === "disk") return other.id === g.id;
+		if (g.kind !== "disk" && g.persona !== null && other.persona === null) return false;
 		const root = fold(other.path);
 		if (key !== root && !key.startsWith(root + "/")) return false;
 		return other.persona !== g.persona || root.length >= fold(g.path).length;
@@ -235,16 +245,36 @@ function restricted(grants: Grant[], g: Grant, target: string, need: Mode) {
 
 function resolveKey(house: Store, persona: string | undefined, key: string, folder: boolean) {
 	const grants = allowed(house, persona);
-	const g = grants.find((x) => key === shown(x) || (x.kind === "folder" && key.startsWith(shown(x) + "/")));
+	const g = grants.find((x) => key === shown(x) || (x.kind !== "file" && key.startsWith(shown(x) + "/")));
 	if (!g || g.mode === "off") throw new Error("No access to this file. Use local_list to see your grants.");
 	const suffix = key.slice(shown(g).length);
 	const parts = suffix ? suffix.slice(1).split("/") : [];
 	if (folder && parts.at(-1) === "") parts.pop();
-	if (!parts.every(childName) || (g.kind === "file" && folder) || (g.kind === "folder" && !folder && !parts.length))
+	if (!parts.every(childName) || (g.kind === "file" && folder) || (g.kind !== "file" && !folder && !parts.length))
 		throw new Error("Invalid local path. Use a listed folder and visible names below it.");
 	const target = path.join(g.path, ...parts);
 	if (restricted(grants, g, target, "names")) throw new Error("No access to this path.");
 	return { grants, g, target, parts };
+}
+
+// The disk key cannot be treated as an ordinary folder grant. Its tree contains
+// protected locations. Recheck each target and filter each listing with the same policy.
+export const devices = /^\/(dev|proc|sys|System\/Volumes)(\/|$)/i;
+function diskPolicy(house: Store) {
+	const check = pathChecker(house.root);
+	return (target: string, folder: boolean, create = false): boolean => {
+		if (devices.test(target)) return false;
+		let p = target;
+		for (;;) {
+			const policy = check(p);
+			if (policy.real === p) return true;
+			if (policy.ancestor) return folder && p === target && fs.realpathSync.native(p) === p;
+			// A new file may have missing parents. Require a permitted, existing
+			// directory above them. Never create under a browse-only ancestor.
+			if (!create || policy.why !== "does not exist" || p === "/" || fs.lstatSync(p, { throwIfNoEntry: false })) return false;
+			p = path.dirname(p);
+		}
+	};
 }
 
 function access<T>(house: Store, persona: string | undefined, key: string, folder: boolean, write: boolean, use: (name: string, expected?: string, hidden?: (child: string) => boolean) => T, mkdir = false): T {
@@ -253,6 +283,13 @@ function access<T>(house: Store, persona: string | undefined, key: string, folde
 	const hidden = (child: string) => restricted(grants, g, path.join(target, child), "names");
 	if (write && (g.mode !== "readwrite" || restricted(grants, g, target, "readwrite"))) throw new Error("This local path is read only.");
 	try {
+		if (g.kind === "disk") {
+			const permits = diskPolicy(house);
+			if (rootIdentity(house, "/", "disk", "names") !== g.identity || !permits(target, folder, mkdir)) throw new Error(unavailable);
+			const omit = (child: string) => hidden(child) || !permits(path.join(target, child), true);
+			if (target === "/") return use("/", undefined, omit);
+			return withPinnedPath(house.root, target, { folder, mkdir }, (name) => use(name, undefined, omit));
+		}
 		if (checkPath(house.root, g.path).real !== g.path) throw new Error(unavailable);
 		return withPinnedPath(house.root, g.path, { folder: g.kind === "folder" }, (name) => {
 			if (g.kind === "file") return use(name, g.identity);
@@ -271,13 +308,14 @@ export function reviewAccess(house: Store, persona: string, args: Record<string,
 		typeof reason !== "string" || !clean(reason) || !reason.trim() || reason.length > 500) return undefined;
 	const folder = key.endsWith("/");
 	const { g, target } = resolveKey(house, persona, key, folder);
+	if (g.kind === "disk" && (target === "/" || !diskPolicy(house)(target, folder))) return undefined;
 	const rules = scoped(house, load(house).grants, persona);
 	const current = effective(rules, target);
 	if (!current || current.mode === "off" || level[current.mode] >= level[mode]) return undefined;
 	// A personal folder grant takes priority over every shared rule below it. Do not let
 	// a request override a narrower shared restriction, especially an invisible subtree.
 	if (folder && rules.some((r) => r.persona === null && fold(r.path).startsWith(fold(target) + "/") && level[r.mode] < level[mode])) return undefined;
-	if (checkPath(house.root, g.path).real !== g.path || rootIdentity(house, g.path, g.kind, "names") !== g.identity) return undefined;
+	if ((g.kind !== "disk" && checkPath(house.root, g.path).real !== g.path) || rootIdentity(house, g.path, g.kind, "names") !== g.identity) return undefined;
 	const kind: Kind = folder ? "folder" : "file";
 	const item = checkedGrant(house, persona, target, kind, "names");
 	if (item.path !== target || (current.path === target && current.identity !== item.identity)) return undefined;
@@ -300,14 +338,14 @@ export function openGranted(house: Store, persona: string | undefined, key: stri
 }
 
 export function listGranted(house: Store, persona: string | undefined, key: string) {
-	return access(house, persona, key, true, false, (_name, _expected, hidden) => {
-		const dir = fs.opendirSync(".");
+	return access(house, persona, key, true, false, (base, _expected, hidden) => {
+		const dir = fs.opendirSync(base);
 		const items: string[] = [];
 		try {
 			for (let d; (d = dir.readSync());) {
-				if (!childName(d.name) || hidden?.(d.name)) continue;
+				if ((!d.isDirectory() && !d.isFile()) || !childName(d.name) || hidden?.(d.name)) continue;
 				if (d.isDirectory()) items.push(d.name + "/");
-				else if (d.isFile() && fs.lstatSync(d.name, { throwIfNoEntry: false })?.nlink === 1) items.push(d.name);
+				else if (d.isFile() && fs.lstatSync(path.join(base, d.name), { throwIfNoEntry: false })?.nlink === 1) items.push(d.name);
 				if (items.length === 500) break;
 			}
 			return items.sort();

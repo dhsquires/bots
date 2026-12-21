@@ -30,12 +30,15 @@ export function route(house: HouseEnv & Store, req: PluginRequest): PluginReply 
 			if ((b.action === "grant" || b.action === "set") && typeof b.path === "string" && (b.persona === null || typeof b.persona === "string")) {
 				if (b.persona === null && b.confirmAll !== true) return fail(400, "Confirm access for every current and future bot.");
 				if (b.persona !== null && !bots.some((p) => p.id === b.persona)) return fail(404, "Unknown bot.");
+				if (b.kind === "disk" && b.mode !== "off" && b.confirmDisk !== true) return fail(400, "Confirm full disk access.");
 				if (b.action === "set") setAccess(house, b.persona, b.path, b.kind, b.mode, b.previous);
 				else grantFile(house, b.persona, b.path, b.kind, b.mode);
 			} else if (b.action === "mode" && typeof b.id === "string") {
+				if (ownerFiles(house).grants.some(g => g.id === b.id && g.kind === "disk")) return fail(400, "Use the full disk control.");
 				changeMode(house, b.id, b.mode, b.confirmAll === true);
 			} else if (b.action === "revoke" && typeof b.id === "string") {
 				const rule = ownerFiles(house).grants.find((g) => g.id === b.id);
+				if (rule?.kind === "disk" && b.confirmDisk !== true) return fail(400, "Confirm removing the disk rule.");
 				if (rule?.persona === null && (rule.mode === "off" || rule.mode === "names") && b.confirmAll !== true)
 					return fail(400, "Confirm restoring inherited access for every current and future bot.");
 				if (!removeFiles(house, (g) => g.id === b.id)) return fail(404, "Grant no longer exists.");
