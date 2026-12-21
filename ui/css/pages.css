@@ -610,7 +610,9 @@ textarea.app-in { resize: vertical; font-family: var(--mono); font-size: 13px; }
 .ask-head { display: flex; align-items: center; gap: 12px; font-weight: 600; cursor: pointer; }
 .ask.open .ask-head { margin-bottom: 6px; }
 .card-what { flex: 1; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 2px; }
-.card-hint { color: var(--muted); font-size: 14px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-review, .card-hint { color: var(--muted); font-size: 14px; font-weight: 400; }
+.card-review { white-space: pre-wrap; }
+.card-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-when { color: var(--muted); font-size: 13px; font-weight: 400; white-space: nowrap; }
 .ask + .grants { margin-top: 18px; }
 .chat-cards { margin: 0 0 18px; padding: 6px 16px 2px; border-radius: 14px; background: var(--tint); }

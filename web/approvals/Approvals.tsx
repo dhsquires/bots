@@ -825,7 +825,7 @@ export function approvalLine(a: Card): string {
 	if (a.kind === "app") return "Add the MCP server " + a.name;
 	if (a.kind === "settings") return "Change " + (a.lines.length > 2 ? a.lines.length + " settings" : a.lines.map((l: any) => l.label).join(", "));
 	if (a.kind === "git") return "Add the git connection " + a.name;
-	if (a.kind === "mcp") return "Run " + a.server + "/" + a.tool;
+	if (a.kind === "mcp") return a.confirm ? a.confirm + " · " + a.server : "Run " + a.server + "/" + a.tool;
 	if (a.kind === "note") return "Keep a note for " + who(a.persona);
 	if (a.kind === "save") return (a.action === "created" || a.action === "set" ? "Add " : a.action === "updated" || a.action === "changed" ? "Change " : "Remove ") + (a.what === "skill" ? "a skill" : "a schedule") + " for " + who(a.persona);
 	if (a.kind === "browser") return (a.state === "waiting" ? "Waiting for you until " + a.wait_at + ": " + (a.click ? "a step on " : "a form on ") : a.click ? "Allow a step on " : "Send a form on ") + a.site;
@@ -871,14 +871,15 @@ export function CardView({ a, inChat = false }: { a: Card; inChat?: boolean }) {
 	const k = "card:" + a.id;
 	const [open, setOpen] = useState(() => opened.has(k) || (a.kind === "browser" && a.state === "waiting"));
 	const show = (on: boolean) => { if (on) opened.add(k); else opened.delete(k); setOpen(on); };
-	const hint = cardHint(a);
+	const review = a.kind === "mcp" && a.via === "plugin" && a.confirm && a.request;
+	const hint = review || cardHint(a);
 	return (
 		<article className={"ask" + (open ? " open" : "")}>
 			<div className="ask-head" onClick={(e) => { if (!(e.target as Element).closest("button, a")) show(!open); }}>
 				{a.persona && !inChat ? <Avatar id={a.persona} /> : null}
 				<span className="card-what">
 					<span>{(a.persona && !inChat ? who(a.persona) + ": " : "") + approvalLine(a)}</span>
-					{hint && !open ? <span className="card-hint">{hint}</span> : null}
+					{hint && !open ? <span className={review ? "card-review" : "card-hint"}>{hint}</span> : null}
 				</span>
 				{a.asked_at ? <span className="card-when"><Time at={a.asked_at} /></span> : null}
 			</div>

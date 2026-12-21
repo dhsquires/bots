@@ -431,7 +431,8 @@ export type PluginOptIn = {
 	/** Names of this plugin's tools (from tools()) that naming it gives. */
 	readonly tools: readonly string[];
 	/** API 18. The owner opts in through the plugin instead of persona.md. Includes Admin, never workers.
-	 * True offers the reads. API 19: "write" also offers writes (each needs ask). Recheck each resource in execute and ask.run. */
+	 * True offers reads and, since API 21, tools requiring ask.review. API 19: "write" also offers other writes
+	 * (each needs ask). Recheck each resource in execute and ask.run. */
 	granted?(env: PluginEnv, persona: string): boolean | "write";
 	/** One static sentence the Setup switch adds before it is turned on. */
 	readonly warning?: string;

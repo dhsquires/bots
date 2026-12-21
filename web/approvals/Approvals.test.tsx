@@ -414,10 +414,11 @@ describe("Always allow and the grants", () => {
 
 	test("a mandatory review labels the approval with the action and keeps refusal available", async () => {
 		const p = await page();
-		const row = await rowOf(p, { kind: "mcp", via: "plugin", request: "Share a resource until revoked.", confirm: "Grant read access",
+		const request = "Share a resource until revoked. " + "full path ".repeat(20) + "Reason for access.";
+		const row = await rowOf(p, { kind: "mcp", via: "plugin", request, confirm: "Grant read access",
 			id: "mcp_01J00000000000000000000004", persona: "frontdesk", run: "r1", asked: "x", server: "demo", tool: "request_access",
 			args: {}, args_text: "{}", origin: { from: "bots", hop: 0, quote: "q" }, hash: "h2", asked_at: "2026-11-26T09:00:00+01:00" });
-		expect(words(row)).toContain("Share a resource until revoked.");
+		expect(p.s.root.querySelector(".card-review")?.textContent).toBe(request);
 		expect(button(row, "Refuse")).toBeTruthy();
 		p.s.on("POST", /^\/api\/approvals\//, () => ({ ok: true }));
 		await press(button(row, "Grant read access"));
