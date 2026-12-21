@@ -482,7 +482,12 @@ const sameNode = (a: fs.Stats, b: fs.Stats) => a.dev === b.dev && a.ino === b.in
 function inConfined<T>(house: House, rel: string, mkdir: boolean, use: (name: string) => T, folder = false): T {
 	const target = confine(house, rel);
 	const workReal = fs.realpathSync(path.join(house.root, "work"));
-	const parts = path.relative(workReal, target).split(path.sep);
+	return inFolder(house, workReal, path.relative(workReal, target), rel, mkdir, use, folder);
+}
+
+/** Walk from a trusted root. Only the work/ entry point can create folders. */
+function inFolder<T>(house: House, root: string, inside: string, rel: string, mkdir: boolean, use: (name: string) => T, folder: boolean): T {
+	const parts = inside.split(path.sep);
 	// With `folder`, rel is itself walked and entered, and `use` gets ".".
 	const name = folder ? "." : parts.pop()!;
 	let back: string | undefined;
@@ -494,7 +499,7 @@ function inConfined<T>(house: House, rel: string, mkdir: boolean, use: (name: st
 			process.chdir(dir);
 			if (!sameNode(fs.statSync("."), seen)) throw new Error(`${rel} changed while it was being opened`);
 		};
-		enter(workReal, fs.lstatSync(workReal));
+		enter(root, fs.lstatSync(root));
 		for (const part of parts) {
 			let st: fs.Stats;
 			try {
@@ -535,23 +540,32 @@ export function statConfined(house: House, rel: string): fs.Stats | undefined {
  * and the file opened is the one inside work/ even when a folder on the way is swapped while it opens. The caller closes the fd.
  */
 export function openConfined(house: House, rel: string): { fd: number; st: fs.Stats } {
-	return inConfined(house, rel, false, (name) => {
-		let fd: number;
-		try {
-			fd = fs.openSync(name, NOFOLLOW_READ);
-		} catch (err) {
-			const code = (err as NodeJS.ErrnoException).code;
-			if (code === "ELOOP" || code === "EMLINK") throw new Error(`${rel} goes through a symlink`);
-			if (code === "ENOENT") throw new Error(`${rel} does not exist`);
-			throw err;
-		}
-		const st = fs.fstatSync(fd);
-		if (!st.isFile()) {
-			fs.closeSync(fd);
-			throw new Error(`${rel} is not a file`);
-		}
-		return { fd, st };
-	});
+	return inConfined(house, rel, false, (name) => openRegular(name, rel));
+}
+
+/** Only for owner grants. The caller checks the canonical path before opening and the file identity before reading. */
+export function openLocalFile(house: House, absolute: string): { fd: number; st: fs.Stats } {
+	if (!path.isAbsolute(absolute) || path.normalize(absolute) !== absolute) throw new Error("Expected a canonical path");
+	const root = path.parse(absolute).root;
+	return inFolder(house, root, path.relative(root, absolute), absolute, false, (name) => openRegular(name, absolute), false);
+}
+
+function openRegular(name: string, rel: string): { fd: number; st: fs.Stats } {
+	let fd: number;
+	try {
+		fd = fs.openSync(name, NOFOLLOW_READ);
+	} catch (err) {
+		const code = (err as NodeJS.ErrnoException).code;
+		if (code === "ELOOP" || code === "EMLINK") throw new Error(`${rel} goes through a symlink`);
+		if (code === "ENOENT") throw new Error(`${rel} does not exist`);
+		throw err;
+	}
+	const st = fs.fstatSync(fd);
+	if (!st.isFile()) {
+		fs.closeSync(fd);
+		throw new Error(`${rel} is not a file`);
+	}
+	return { fd, st };
 }
 
 /** The bytes of a regular file in work/ (see openConfined); throws when it is over `max` bytes. */

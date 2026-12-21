@@ -7,6 +7,7 @@
 // Here: the server, the Host and token checks, the page's files, the plugins' open routes and the owner's smaller routes. The rest are
 // modules this dispatches to by prefix once those checks pass: src/web-connections.ts (Apps), src/web-personas.ts (personas and Setup),
 // src/web-messages.ts (messages, feed, surfaces) and src/settings-write.ts (Settings). src/web-http.ts is what they share.
+import { grantFile, ownerFiles, removeFiles } from "./local-files.ts";
 import { decisionText, runDecisions } from "./decisions.ts";
 import { undoNote } from "./notes.ts";
 import { randomBytes } from "node:crypto";
@@ -205,6 +206,28 @@ export async function listen(config: Config, token: string, opts: ListenOpts = {
 		}
 
 		if (method === "GET" && route === "/api/model") return json(res, 200, { configured: r.modelConfigured, ...(r.modelView ?? {}) }, { "cache-control": "no-store" });
+
+		// Grants apply to the next file call, independently of staged changes to bots.yaml.
+		if (route === "/api/local-files" && (method === "GET" || method === "POST")) {
+			const headers = { "cache-control": "no-store" };
+			if (!fromThisMac(config, req)) return json(res, 403, { error: "Manage local files on the computer running bots." }, headers);
+			if (method === "POST") {
+				const got = await jsonOf(req, { max: 8192, ms: 10_000, type: true, object: true });
+				if (!got.ok) return error(res, got.status, got.error);
+				const { action, persona, path, id } = got.value as Record<string, unknown>;
+				try {
+					if (action === "grant" && typeof path === "string" && (persona === null || typeof persona === "string")) {
+						if (persona !== null && !r.personas.personas.has(persona)) return error(res, 404, "Unknown persona.");
+						grantFile(r.house, persona, path);
+					} else if (action === "revoke" && typeof id === "string") {
+						removeFiles(r.house, (g) => g.id === id);
+					} else return error(res, 400, "Specify a file and persona (null for everyone), or a grant to revoke.");
+				} catch (err) {
+					return json(res, 400, { error: (err as Error).message }, headers);
+				}
+			}
+			return json(res, 200, { grants: ownerFiles(r.house) }, headers);
+		}
 
 		// GET /api/settings: the Settings page, read only: the model (never its key), the plugins and a little of this computer. A plugin's own check runs on each read.
 		if (method === "GET" && route === "/api/settings") await settings.ready();

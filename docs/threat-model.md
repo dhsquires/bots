@@ -22,6 +22,14 @@ bots runs as you, on your computer, for one owner. It is not a multi-user or hos
 
 What this does not stop, in [known issues, trust and taint](known-issues.md#trust-and-taint): reading with `mcp_search` or the shell, neither of which taints a run (`oc` does, and so does a shell command a connection answered), writes through a plain `mcp.json` server after outside data was read, text a trusted run reads itself, page text a browsed run hands on to other runs, and that a new session forgets the conversation but not recall.
 
+## Local file grants
+
+**What it is.** The owner grants individual files to one persona or the whole house [from the computer running bots](house.md#local-files). The web API requires the bearer token and checks the request with `fromThisMac`. No persona tool can change grants.
+
+**It stops.** Guessing a path or another persona’s grant ID gives no access. Each read looks up the exact key for the calling persona, checks the protected paths, walks the canonical path without following links and checks the open file’s identity before reading. Workers receive no grants. A local read marks the run as having read outside text.
+
+**You are responsible for.** Choosing files whose contents can reach the model and anyone the bot can share them with. App-wide access also covers personas you add later. See [limits on local files](known-issues.md#attachments-and-the-house).
+
 ## Approval cards
 
 **What it is.** A card shows exactly what will happen and waits for the owner. "The card on the Approvals page shows the whole script in monospace, line by line with nothing collapsed, its sha256, who proposed it and why (the why below the script, labelled as the persona's claim), who asked and their words, and the warning that it runs as the owner with no sandbox and can read the token that approves these cards." ([Scripts](scripts.md))
@@ -108,7 +116,7 @@ What this does not stop, in [known issues, web API and token](known-issues.md#we
 
 **It stops.**
 
-- A persona, a build or a browser writing bots.yaml, the previous and rejected files, or `runs/settings-*`: file tools are confined to work/, a shell is refused every path of the house except work/ and is refused the bots checkout too (neither is writable from a persona's shell), and a build works in its own clone. A test pins the shell and file-tool refusals.
+- A persona, a build or a browser writing bots.yaml, the previous and rejected files, or `runs/settings-*`: file tool writes are confined to work/, a shell is refused every path of the house except work/ and is refused the bots checkout too (neither is writable from a persona's shell), and a build works in its own clone. A test pins the shell and file-tool refusals.
 - A persona reaching the routes: they need the bearer token, which neither sandbox can read, and a client of this computer (loopback Host and peer, no proxy header, and no Origin or a loopback one: any process on this computer that holds the token and sends such a request passes, a browser or not), JSON only, at most 64 KB, one write at a time and 30 in ten minutes. A cross-origin page cannot send the header or the type without a preflight that is never answered with CORS headers.
 - Admin asking for a change on a card (`bots_settings_propose`): the tool writes only the card in `runs/proposals/settings/`, never the candidate or bots.yaml. The card is staged only by `POST /api/settings/card` with this page's guards and the hash of the card the owner saw, through the same checks as the forms, and bots.yaml waits for Apply as for any save. It holds no key, refuses the keys the page does not write, and says in words when a server a key goes to would change (a prompt-injected Admin pointing the model at its own server to collect the key is the case it is for); the owner still has to read it.
 - A persona planting a plugin and asking the owner to add it: only unlisted subfolders of `<house>/plugins/` and the checkout's `plugins/` are offered, none a persona can write, no route takes a path, the page's form is never filled from the address, looking is a separate press that says the code runs, and adding needs the unchanged fingerprint of every file and the typed name.

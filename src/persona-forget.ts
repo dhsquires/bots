@@ -2,6 +2,7 @@
 // none of it: its standing grants and Keep its notes go, its cards still waiting (MCP calls, held notes, held skill and schedule changes) end
 // as stale, and its open surfaces expire. The owner pause and the failure mute are forgotten by the sweep instead (src/holds.ts).
 import { recordDecision } from "./decisions.ts";
+import { removeFiles } from "./local-files.ts";
 import { forgetGrants } from "./grants.ts";
 import { forgetSaves } from "./held-saves.ts";
 import type { House } from "./house.ts";
@@ -31,6 +32,7 @@ export function forgetPersona(env: ForgetEnv, t: string): void {
 				return gone.length;
 			},
 		],
+		["local file grants", () => removeFiles(env.house, (g) => g.persona === t)],
 		["mcp cards", () => env.mcpCards.forget(t, why)],
 		["held notes", () => forgetNotes({ house: env.house, now: env.now, changed: removed }, t, why)],
 		["held saves", () => forgetSaves({ house: env.house, now: env.now, log: env.log, changed: removed }, t, why)],

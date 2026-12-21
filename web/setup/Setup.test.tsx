@@ -874,3 +874,21 @@ test("Setup, Knowledge: while the persona runs, Save is off with a note; a 409 f
 	expect(p.text()).toMatch(/is running; save when it finishes\. Your text is kept\./);
 	expect(p.text()).not.toMatch(/What its memory holds now/);
 });
+
+test("Local files on Setup grants only to this bot and links inherited grants to Settings", async () => {
+	const s = await setupPage();
+	const endpoint = "/api/local-files";
+	const inherited = { persona: null, id: "shared", path: "/shared.txt" };
+	s.on("GET", endpoint, () => ({ grants: [inherited, { persona: "admin", id: "other", path: "/other.txt" }] }));
+	s.on("POST", endpoint, ({ body }) => ({ grants: [inherited, { ...body, id: "own" }] }));
+	await s.view("tools");
+	await settle();
+	expect(s.text()).toContain("/shared.txt");
+	expect(s.text()).not.toContain("/other.txt");
+	expect(s.root.querySelector('a[href="#/settings/system"]')).toBeTruthy();
+	expect(s.button("Revoke")).toBeFalsy();
+	await fire(s.root.querySelector('input[aria-label="Local file path"]')!, "input", { target: { value: "~/own.txt" } });
+	await fire(s.button("Grant to Ops"), "click");
+	expect(s.calls.find((c) => c.path === endpoint && c.method === "POST")?.body).toEqual({ action: "grant", path: "~/own.txt", persona: "ops" });
+	expect(s.button("Revoke")).toBeTruthy();
+});

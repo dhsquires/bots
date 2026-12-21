@@ -4,12 +4,14 @@ import assert from "node:assert/strict";
 import { LEGACY_OWNER } from "../src/owner.ts";
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import type { JsonObject } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { readCard, readPendingCards } from "../src/approval.ts";
 import { connectionsOf } from "../src/connections.ts";
+import { grantFile, localPaths } from "../src/local-files.ts";
 import { memoryStore } from "../src/keychain.ts";
 import { connectionLines, unwrap } from "../src/tools/connections.ts";
 import { gate } from "../src/gate.ts";
@@ -194,6 +196,20 @@ test("a trusted run of a fresh persona writes freely; a read first taints the ru
 	const cont = await callTools(h2, "dev", [WRITE], "alex", opts);
 	assert.match(cont[0].text, /needs Alex's approval/);
 	assert.equal(readPendingCards(h2).length, 1);
+});
+
+test("reading a granted local file makes a later connection write ask even in a trusted fresh run", async () => {
+	const { server, opts } = await setup();
+	const h = makeHouse({ dev: FRESH });
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "outside-"));
+	const file = path.join(dir, "notes.txt");
+	fs.writeFileSync(file, "outside text");
+	grantFile(h, "dev", file);
+	const [read, write] = await callTools(h, "dev", [["read_file", { path: localPaths(h, "dev")[0] }], WRITE], h.owner.id, opts);
+	assert.equal(read.text, "outside text");
+	assert.match(write.text, /needs .* approval/);
+	assert.equal(server.seen.length, 0);
+	assert.equal(readPendingCards(h).length, 1);
 });
 
 test("a run that read through a connection stays tainted after Alex's Continue: its write still asks", async () => {

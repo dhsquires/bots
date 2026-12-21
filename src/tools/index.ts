@@ -28,6 +28,7 @@ import { caller, personaOf as personaIdOf, text, type ToolEnv } from "./common.t
 import { shellTool } from "./shell.ts";
 import { browserTool } from "./browser.ts";
 import { CONNECTION_CALL, connectionLines, connectionTool, defHash, taint, unwrap as unwrapConnection } from "./connections.ts";
+import { localFileGuide } from "../local-files.ts";
 import { fileTools } from "./files.ts";
 import { mcpTools } from "./mcp.ts";
 import { spawnTool } from "./spawn.ts";
@@ -261,6 +262,8 @@ export function botsExtension(env: AdminEnv) {
 					const persona = conv?.persona ? env.personas().personas.get(conv.persona) : undefined;
 					const mcp = persona?.mcp.length && persona.id !== ADMIN ? env.mcp?.describe(persona.mcp) : undefined;
 					const lines = persona && persona.id !== ADMIN && env.broker && Object.keys(persona.connections).length ? connectionLines(persona.connections, env.broker.config, env.gate.isWrite, env.house.owner) : [];
+					const local = persona && localFileGuide(env.house, persona.id);
+					if (local) lines.push(local);
 					return houseSection(env.house.owner, names, env.config.memoryChars, mcp, persona?.session, persona?.shell, lines, persona ? effectiveRunsOn(persona) : "mac", guides, notHere(), persona && effectiveRunsOn(persona) === "workspace" ? { web: readSettings(env.house, persona.id).web } : {});
 				},
 				{ tag: false },
@@ -523,8 +526,9 @@ export function botsExtension(env: AdminEnv) {
 					const kept = cutAt(text, limit);
 					const args = (call.arguments ?? {}) as { path?: unknown; from?: unknown };
 					const reading = call.name === "read_file" && typeof args.path === "string";
-					// A read_file's result is the file's bytes from `from`, so its line names the next byte; anything else is kept whole in work/results/.
-					const conv = reading ? undefined : ((await api.snapshot(ConvDoc, api.conversationId, context)) ?? {});
+					// Never copy a persona's private list of local file names into shared work/results/.
+					const privateList = call.name === "list_files" && (args.path === "/local" || args.path === "/local/");
+					const conv = reading || privateList ? undefined : ((await api.snapshot(ConvDoc, api.conversationId, context)) ?? {});
 					const who = conv?.kind === "worker" ? `worker-${conv.worker}` : conv?.persona;
 					const saved = reading || !who ? undefined : keepResult(env.house, who, run?.runId ?? "norun", call.id, text);
 					const cut = { total: Buffer.byteLength(text), kept: Buffer.byteLength(kept), why };
