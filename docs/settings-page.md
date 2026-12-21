@@ -26,9 +26,11 @@ A plugin that did not load stops the start, so a running house never has one; a 
 
 ## Local files
 
-Add the optional `local-files` plugin from the plugin picker and apply the restart. In Settings → Local files (`#/settings/plugin/local-files/access`), enter the full path of an existing file and choose a bot or all bots. Sharing with all bots asks for confirmation and includes Admin and bots created later. Helpers have no access. Access changes take effect on the next call. Revoke and grant again if an editor saves by replacing the file.
+Add the optional `local-files` plugin from the plugin picker and apply the restart. In Settings → Local files (`#/settings/plugin/local-files/access`), choose a bot or all bots, select File or Folder, and enter its full path. Access starts read only. Read/write lets bots create or overwrite text, including in subfolders. It does not grant deletion. A folder includes future entries, except hidden names and links. Sharing with all bots asks for confirmation and includes Admin and bots created later. Helpers have no access. Access changes take effect on the next call. Revoke and grant again if an editor saves by replacing the file.
 
-The plugin stores up to 100 active grants and their change history in `runs/local-files/grants.json`. Recent changes shows the last 100 events. Authenticated browsers can list the paths and history through `GET /api/plugins/local-files/grants`. Only an owner device (`PluginRequest.local`) can grant or revoke by POST. Deleting a bot removes its personal grants when the plugin is on. Turning the plugin off keeps the file for when it is on again.
+To override shared access for one bot, grant the same path to that bot with its own access level. Restore shared access removes the override. Personal rules take priority over shared rules. Within either scope a more specific grant wins. A read-only exception also applies when a bot uses a broader key. To use a writable exception, use its own key. A mode change replaces the key. Writes after reading or listing need your approval, as described under [Local files](house.md#local-files).
+
+The plugin stores up to 100 active grants and their change history in `runs/local-files/grants.json`. Recent changes shows the last 100 events. Authenticated browsers can list the paths and history through `GET /api/plugins/local-files/grants`. Only an owner device (`PluginRequest.local`) can grant, change access or revoke by POST. Deleting a bot removes its personal grants when the plugin is on. Turning the plugin off keeps the file for when it is on again.
 
 ## Routes
 

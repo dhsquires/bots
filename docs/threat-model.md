@@ -8,6 +8,8 @@ bots runs as you, on your computer, for one owner. It is not a multi-user or hos
 
 The [plugin](settings-page.md#local-files) accepts changes only from an authenticated owner device. A grant to all bots needs confirmation. The tools authorize the calling bot on every call, exclude workers and mark the run tainted before listing names or reading contents. The plugin checks the protected places at grant time and on each read, walks the canonical path from the root without following links and checks the opened regular file's identity and link count. A personal grant also checks the bot folder's identity.
 
+A folder grant pins the directory identity before walking any child. The plugin refuses hidden children, traversal, symbolic links and hard-linked files, creates missing files exclusively and verifies opened files before changing them. A more specific read-only rule also restricts a broader writable key. Writes go through the [plugin gate](plugins.md#opt-ins-managed-in-settings). A write after a list or read waits for a single approval. The approved call rechecks the original bot and the exact grant key. Replacing a grant cannot authorize a pending call against its old key.
+
 Share only text that may enter that bot's conversations and model requests. Revocation stops future reads. See [limits](known-issues.md#trust-and-taint).
 
 ## Trust per run and taint

@@ -858,7 +858,7 @@ test("local files list remotely after sign-in, while changes need an owner devic
 		const { local, grants } = await response.json() as { local: boolean; grants: { id: string; persona: string | null }[] };
 		assert.equal(local, false);
 		assert.deepEqual(grants.map((g) => g.persona), ["plain", null]);
-		assert.deepEqual(Object.keys(grants[0]).sort(), ["id", "path", "persona"]);
+		assert.deepEqual(Object.keys(grants[0]).sort(), ["id", "kind", "mode", "path", "persona"]);
 		const revoke = { action: "revoke", id: grants[0].id };
 		assert.equal((await remote(revoke)).status, 403);
 		assert.equal((await post(revoke)).status, 200);
@@ -867,6 +867,14 @@ test("local files list remotely after sign-in, while changes need an owner devic
 		assert.deepEqual(after.history.map((g) => g.action), ["revoke", "grant", "grant"]);
 		assert.ok(after.history.every((g) => Number.isFinite(Date.parse(g.at))));
 		assert.ok(!JSON.stringify(after).includes("not in the response"));
+		const folder = { ...all, path: dir, kind: "folder", mode: "readwrite" };
+		assert.equal((await post({ ...folder, mode: "invalid" })).status, 400);
+		assert.equal((await post(folder)).status, 200);
+		const update = { action: "mode", id: grants[1].id, mode: "readwrite" };
+		assert.equal((await remote({ ...update, confirmAll: true })).status, 403);
+		assert.equal((await post(update)).status, 400);
+		const changed = await (await post({ ...update, confirmAll: true })).json() as { grants: { kind: string; mode: string }[] };
+		assert.deepEqual(changed.grants.map((g) => [g.kind, g.mode]), [["file", "readwrite"], ["folder", "readwrite"]]);
 	} finally {
 		await web.close();
 		await rt.close();

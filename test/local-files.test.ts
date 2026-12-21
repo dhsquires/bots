@@ -4,8 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { confineHooks } from "../src/house.ts";
-import { grantFile, localPaths, openGranted, ownerFiles, removeFiles } from "../plugins/local-files/grants.ts";
-import { callTools, makeHouse, openRuntime, persona } from "./helpers.ts";
+import { readCard, readPendingCards } from "../src/approval.ts";
+import { changeMode, listGranted, writeGranted, grantFile, localPaths, openGranted, ownerFiles, removeFiles } from "../plugins/local-files/grants.ts";
+import { callTools, makeHouse, openRuntime, persona, until } from "./helpers.ts";
 
 const plugin = path.resolve(import.meta.dirname, "../plugins/local-files");
 function setup() {
@@ -116,4 +117,183 @@ test("a parent swapped between validation and open cannot redirect a granted rea
 	};
 	assert.throws(() => openGranted(house, "desk", key), /unavailable/);
 	assert.ok(swapped);
+});
+
+test("a folder grant refuses traversal, hidden names, links, swapped roots and writes outside its root", () => {
+	const { store: house, dir, shared } = setup();
+	const sub = path.join(dir, "inside");
+	fs.mkdirSync(sub);
+	fs.symlinkSync(dir, path.join(sub, "escape"));
+	fs.symlinkSync(shared, path.join(sub, "link"));
+	fs.linkSync(shared, path.join(sub, "hard"));
+	grantFile(house, null, sub, "folder", "readwrite");
+	const [root] = localPaths(house, "news");
+	for (const path of ["../shared.md", ".git/config", "a//file", "a/../b", "escape/shared.md", "link", "hard"]) {
+		assert.throws(() => writeGranted(house, "news", root + path, "no"));
+		assert.throws(() => openGranted(house, "news", root + path));
+	}
+	assert.deepEqual(listGranted(house, "news", root), []);
+	assert.throws(() => listGranted(house, "news", root + "escape/"));
+	assert.equal(fs.readFileSync(shared, "utf8"), "everyone");
+	fs.renameSync(sub, sub + "-old");
+	fs.mkdirSync(sub);
+	assert.throws(() => writeGranted(house, "news", root + "new.txt", "no"), /unavailable/);
+	assert.deepEqual(fs.readdirSync(sub), []);
+	assert.throws(() => grantFile(house, null, house.root, "folder", "readwrite"));
+});
+
+test("a writable folder will not follow a child swapped for a link during the walk", (t) => {
+	const { store: house, dir, shared } = setup();
+	const root = path.join(dir, "inside");
+	const child = path.join(root, "reports");
+	fs.mkdirSync(child, { recursive: true });
+	grantFile(house, null, root, "folder", "readwrite");
+	const [key] = localPaths(house, "desk");
+	t.after(() => { delete confineHooks.hook; });
+	confineHooks.hook = (stage, name) => {
+		if (stage !== "walk" || name !== "reports") return;
+		fs.renameSync(child, child + "-old");
+		fs.symlinkSync(dir, child);
+	};
+	assert.throws(() => writeGranted(house, "desk", key + "reports/shared.md", "no"), /unavailable/);
+	assert.ok(fs.lstatSync(child).isSymbolicLink());
+	assert.equal(fs.readFileSync(shared, "utf8"), "everyone");
+});
+
+test("a personal grant can narrow or widen a shared folder, including through broader keys", async () => {
+	const { house, store, own, dir } = setup();
+	const reports = path.join(dir, "reports");
+	fs.mkdirSync(reports);
+	fs.writeFileSync(path.join(reports, "today.txt"), "draft");
+	grantFile(store, null, dir, "folder");
+	const [all] = localPaths(store, "news");
+	const [list, read, denied] = await callTools(house, "news", [
+		["local_list", { path: all }], ["local_read", { path: all + "reports/today.txt" }],
+		["local_write", { path: all + "new.txt", content: "no" }],
+	]);
+	assert.match(list.text, /reports\//);
+	assert.equal(read.text, "draft");
+	assert.ok(denied.isError);
+	assert.deepEqual(readPendingCards(house), []);
+	grantFile(store, "desk", dir, "folder", "readwrite");
+	const [desk] = localPaths(store, "desk");
+	const [created] = await callTools(house, "desk", [["local_write", { path: desk + "reports/new/a.txt", content: "π" }]]);
+	assert.equal(created.text, "Saved.");
+	assert.equal(fs.readFileSync(path.join(reports, "new/a.txt"), "utf8"), "π");
+	assert.throws(() => writeGranted(store, "news", desk + "notes.txt", "no"), /No access/);
+	const [shared, personal] = ownerFiles(store).grants;
+	changeMode(store, shared.id, "readwrite", true);
+	changeMode(store, personal.id, "read");
+	const [broad] = localPaths(store, "news");
+	const [narrow] = localPaths(store, "desk");
+	assert.throws(() => writeGranted(store, "desk", broad + "notes.txt", "no"), /No access/);
+	assert.throws(() => writeGranted(store, "desk", narrow + "notes.txt", "no"), /read only/);
+	writeGranted(store, "news", broad + "notes.txt", "updated");
+	assert.equal(fs.readFileSync(own, "utf8"), "updated");
+	removeFiles(store, (g) => g.persona === "desk");
+	grantFile(store, "desk", reports, "folder", "read");
+	for (const rel of ["reports/today.txt", "REPORTS/new.txt"]) assert.throws(() => writeGranted(store, "desk", broad + rel, "no"), /read only/);
+	assert.throws(() => writeGranted(store, undefined, broad + "new.txt", "no"), /No access/);
+	grantFile(store, "desk", own);
+	assert.throws(() => writeGranted(store, "desk", broad + "notes.txt", "no"), /read only/);
+});
+
+test("a read taints a fresh run, so a write waits for one approval and a note waits for Keep", async () => {
+	const { house, store, own } = setup();
+	grantFile(store, "desk", own, "file", "readwrite");
+	const [key] = localPaths(store, "desk");
+	const before = fs.statSync(own);
+	const [read, write, note] = await callTools(house, "desk", [
+		["local_read", { path: key }],
+		["local_write", { path: key, content: "π", before: "desk only" }],
+		["bots_remember", { note: "a fact" }],
+	]);
+	assert.equal(read.text, "desk only");
+	assert.match(write.text, /needs .*approval/);
+	assert.match(note.text, /Held for/);
+	const [card] = readPendingCards(house);
+	assert.equal(card.persona, "desk");
+	assert.equal(card.tool, "local_write");
+	assert.equal(fs.readFileSync(own, "utf8"), "desk only");
+	const { rt } = await openRuntime(house);
+	try {
+		assert.equal((await rt.answerApproval(card.id, { decision: "once", hash: card.hash })).status, 202);
+		await until(() => readCard(house, card.id)?.done === true, 8000, "the file approval");
+		assert.equal(fs.readFileSync(own, "utf8"), "π");
+		assert.equal(fs.statSync(own).ino, before.ino);
+		assert.throws(() => writeGranted(store, "desk", key, "oops", "stale"));
+		assert.equal(fs.readFileSync(own, "utf8"), "π");
+	} finally { await rt.close(); }
+});
+
+test("an Admin write waits in a continuous session and cannot run after a downgrade", async () => {
+	const { house, store, own } = setup();
+	grantFile(store, null, own, "file", "readwrite");
+	const [key] = localPaths(store, "admin");
+	const [list, write, work] = await callTools(house, "admin", [
+		["local_list", {}], ["local_write", { path: key, content: "oops" }], ["write_file", { path: "work/no.txt", content: "no" }],
+	]);
+	assert.match(list.text, /read\/write/);
+	assert.match(write.text, /approval/);
+	assert.ok(work.isError);
+	const [card] = readPendingCards(house);
+	const { rt } = await openRuntime(house);
+	try {
+		changeMode(store, ownerFiles(store).grants[0].id, "read");
+		assert.equal((await rt.answerApproval(card.id, { decision: "once", hash: card.hash })).status, 409);
+		assert.equal(fs.readFileSync(own, "utf8"), "desk only");
+	} finally { await rt.close(); }
+});
+
+test("writable keys never follow file replacements or regain validity after reauthorization", () => {
+	const { store, own, shared } = setup();
+	grantFile(store, "desk", own, "file", "readwrite");
+	const [key] = localPaths(store, "desk");
+	assert.throws(() => writeGranted(store, "desk", key + "/child", "no"));
+	changeMode(store, ownerFiles(store).grants[0].id, "read");
+	changeMode(store, ownerFiles(store).grants[0].id, "readwrite");
+	assert.throws(() => writeGranted(store, "desk", key, "no"));
+	const [current] = localPaths(store, "desk");
+	fs.renameSync(shared, own);
+	assert.throws(() => writeGranted(store, "desk", current, "no"), /unavailable/);
+	changeMode(store, ownerFiles(store).grants[0].id, "read");
+	assert.throws(() => changeMode(store, ownerFiles(store).grants[0].id, "readwrite"), /unavailable/);
+	assert.equal(fs.readFileSync(own, "utf8"), "everyone");
+});
+
+test("old grants stay read only and corrupt modes fail closed", () => {
+	const { store, own } = setup();
+	grantFile(store, null, own);
+	const file = path.join(store.dataDir, "grants.json");
+	const data = JSON.parse(fs.readFileSync(file, "utf8"));
+	delete data.grants[0].kind;
+	delete data.grants[0].mode;
+	fs.writeFileSync(file, JSON.stringify(data));
+	const [key] = localPaths(store, "desk");
+	assert.equal(ownerFiles(store).grants[0].mode, "read");
+	assert.throws(() => writeGranted(store, "desk", key, "no"), /read only/);
+	data.grants[0].mode = "unknown";
+	fs.writeFileSync(file, JSON.stringify(data));
+	assert.throws(() => openGranted(store, "desk", key));
+});
+
+test("approval rechecks the exact key even when a second write grant keeps the tool available", async () => {
+	const { house, store, own, shared } = setup();
+	grantFile(store, "desk", own, "file", "readwrite");
+	grantFile(store, "desk", shared, "file", "readwrite");
+	const [key] = localPaths(store, "desk");
+	const [, write] = await callTools(house, "desk", [
+		["local_list", {}], ["local_write", { path: key, content: "never" }],
+	]);
+	assert.match(write.text, /approval/);
+	const [card] = readPendingCards(house);
+	removeFiles(store, (g) => g.path === own);
+	grantFile(store, "desk", own, "file", "readwrite");
+	const { rt } = await openRuntime(house);
+	try {
+		assert.equal((await rt.answerApproval(card.id, { decision: "once", hash: card.hash })).status, 202);
+		await until(() => readCard(house, card.id)?.done === true, 8000, "the rejected write");
+		assert.equal(fs.readFileSync(own, "utf8"), "desk only");
+		assert.equal(fs.readFileSync(shared, "utf8"), "everyone");
+	} finally { await rt.close(); }
 });
