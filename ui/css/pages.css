@@ -740,6 +740,7 @@ button.switch:disabled { opacity: .45; cursor: default; }
 @media (prefers-reduced-motion: reduce) { button.switch, button.switch .knob, .plug { transition: none; } }
 @media (max-width: 640px) {
   .set-tabs { align-self: stretch; }
+  .set-tabs:has(> .set-tab[href*="/setup/plugin/"]) { flex-wrap: wrap; border-radius: 20px; }
   .set-tab { flex: 1; justify-content: center; padding: 7px 10px; }
   .set-card { padding: 4px 14px 12px; }
   .plug .confirm, .plug .error-line, .plug > details { margin-left: 0; }
