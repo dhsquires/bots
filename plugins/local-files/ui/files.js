@@ -1,5 +1,5 @@
-// The owner walks one directory at a time. Only an explicit switch or mode change can grant access.
-import { confirm, h, Icon, useApi, useCall, useEffect, usePage, useRef, useState } from "/ui/app/sdk-v1.js";
+// The owner's expandable file tree. Browsing never changes a grant.
+import { confirm, Fragment, h, Icon, useApi, useCall, useEffect, useLayoutEffect, usePage, useRef, useState } from "/ui/app/sdk-v1.js";
 
 export const sdk = 1;
 const nameOf = path => path.split("/").pop() || "Computer";
@@ -13,64 +13,109 @@ function symbol(folder) {
     h("path", { d: folder ? "M2 6Q2 4 4 4H10L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z" : "M5 3H14L19 8V21H5ZM14 3V8H19M8 12H16M8 16H14" }));
 }
 
-function Browser({ persona, path, initialFilter, go, busy, save, grants }) {
+// Keep the switch anchored if the new permission changes row heights (especially on phones).
+function Entry({ item, tree }) {
+  const { path, kind, locked, rule } = item;
+  const { persona, grants, busy, expanded, toggle, save } = tree;
+  const folder = kind === "folder";
+  const name = nameOf(path);
+  const open = folder && expanded.has(path);
+  const mode = rule?.mode || "off";
+  const on = mode !== "off";
+  const source = rule && (rule.persona !== persona ? "All bots" : rule.path !== path ? "From " + nameOf(rule.path) : persona ? "This bot" : "");
+  const inside = folder && grants.filter(g => g.persona === persona && g.path.startsWith(path + "/") && g.mode !== "off").length;
+  const hint = [locked ? "Browse only" : source, rule && !on ? "Off" : "", inside ? inside + " shared inside" : ""].filter(Boolean).join(" · ");
+  const title = h("span", { className: "lf-title" }, h("bdi", null, name), hint && h("small", null, hint));
+  const [filtering, setFiltering] = useState(false);
+  const control = useRef(null);
+  const anchor = useRef(null);
+  function change(next) {
+    if (busy) return;
+    save(item, next, () => { anchor.current = control.current?.getBoundingClientRect().top; });
+  }
+  useLayoutEffect(() => {
+    if (busy || !control.current || anchor.current == null) return;
+    const list = control.current.closest(".lf-list");
+    list.scrollTop += control.current.getBoundingClientRect().top - anchor.current;
+    anchor.current = null;
+  }, [busy]);
+  return h("li", { className: "lf-entry" },
+    h("div", { className: "lf-row", title: path },
+      folder ? button(h(Fragment, null, h(Icon, { name: "chev", size: 15 }), symbol(true), title), () => toggle(path),
+        { className: "lf-name lf-folder", "aria-label": (open ? "Collapse " : "Open ") + name, "aria-expanded": open })
+        : h("div", { className: "lf-name lf-file" }, symbol(false), title),
+      open && button(h(Icon, { name: "search", size: 16 }), () => setFiltering(!filtering),
+        { className: "lf-find", title: "Filter " + name, "aria-label": "Filter " + name, "aria-pressed": filtering }),
+      !locked && on && h("select", { value: mode, "aria-label": "Access level for " + name, "aria-disabled": busy,
+        onChange: e => change(e.target.value) }, h("option", { value: "read" }, "Read only"), h("option", { value: "readwrite" }, "Read/write")),
+      !locked && h("input", { className: "lf-switch", ref: control, type: "checkbox", role: "switch", checked: on, "aria-disabled": busy,
+        "aria-label": "Access to " + name, onChange: () => change(on ? "off" : "read") })),
+    open && h(Directory, { path, tree, filtering }));
+}
+
+// Each loaded page stays mounted when another page is added or permissions are refreshed.
+function Entries({ path, tree, filter, offset = 0 }) {
+  const query = new URLSearchParams({ path, persona: tree.persona || "", filter, offset });
+  const { data, error, reload } = useApi("browse?" + query);
+  const [more, setMore] = useState(false);
+  const revision = useRef(tree.refresh);
+  useEffect(() => {
+    if (revision.current === tree.refresh) return;
+    revision.current = tree.refresh;
+    reload();
+  }, [tree.refresh]);
+  const notice = (...children) => h("li", { className: "lf-empty", role: "status" }, ...children);
+  if (error) return notice(error, " ", button("Try again", () => reload()));
+  if (!data) return notice("Loading folder…");
+  if (!data.items.length) return notice(offset ? "No more items." : filter ? "No matching items." : "No visible files or folders.");
+  return h(Fragment, null,
+    ...data.items.map(item => h(Entry, { key: item.path, item, tree })),
+    data.next != null && (more ? h(Entries, { path, tree, filter, offset: data.next })
+      : h("li", { className: "lf-more" }, button("Show more", () => setMore(true), { "aria-label": "Show more in " + (path ? nameOf(path) : "Home") }))));
+}
+
+function Directory({ tree, path, filtering, root = false, initialFilter = "" }) {
   const [search, setSearch] = useState(initialFilter);
   const [filter, setFilter] = useState(initialFilter);
-  const [pages, setPages] = useState([0]);
   useEffect(() => {
+    if (!filtering) { setSearch(""); setFilter(""); return; }
     if (filter === search) return;
-    const timer = setTimeout(() => { setFilter(search); setPages([0]); }, 180);
+    const timer = setTimeout(() => setFilter(search), 180);
     return () => clearTimeout(timer);
-  }, [search, filter]);
-  const query = new URLSearchParams({ path, persona: persona || "", filter, offset: pages.at(-1) });
-  const { data, error, reload } = useApi("browse?" + query);
-  const home = data?.home;
-  const here = data?.path || path;
-  const underHome = home && (here === home || here.startsWith(home + "/"));
-  const parts = (underHome ? here.slice(home.length) : here).split("/").filter(Boolean);
-  const crumbs = parts.map((name, i) => {
-    const target = (underHome ? home : "") + "/" + parts.slice(0, i + 1).join("/");
-    return h("span", { key: target }, " / ", target === here ? h("bdi", null, name) : button(name, () => go(target)));
-  });
-  function row(item, current = false) {
-    const { path, kind, locked, rule } = item;
-    const folder = kind === "folder";
-    const name = nameOf(path);
-    const label = current ? "This folder" : name;
-    const mode = rule?.mode || "off";
-    const on = mode !== "off";
-    const source = rule && (rule.persona !== persona ? "All bots" : rule.path !== path ? "From " + nameOf(rule.path) : persona ? "This bot" : "");
-    const inside = folder && grants.filter(g => g.persona === persona && g.path.startsWith(path + "/") && g.mode !== "off").length;
-    const hint = [locked ? "Browse only" : source, rule && !on ? "Off" : "", inside ? inside + " shared inside" : ""].filter(Boolean).join(" · ");
-    const title = h("span", { className: "lf-title" }, h("bdi", null, label), hint && h("small", null, hint));
-    return h("li", { key: path, className: "lf-row" + (current ? " lf-current" : "") },
-      folder && !current ? button(h("span", { className: "lf-open" }, symbol(true), title, h("span", { "aria-hidden": true }, "›")), () => go(path),
-        { className: "lf-name lf-folder", "aria-label": "Open " + name })
-        : h("div", { className: "lf-name" }, symbol(folder), title),
-      !locked && on && h("select", { value: mode, "aria-label": "Access level for " + label, disabled: busy,
-        onChange: e => save(item, e.target.value) }, h("option", { value: "read" }, "Read only"), h("option", { value: "readwrite" }, "Read/write")),
-      !locked && h("input", { className: "lf-switch", type: "checkbox", role: "switch", checked: on, disabled: busy,
-        "aria-label": "Access to " + label, onChange: () => save(item, on ? "off" : "read") }));
-  }
+  }, [search, filter, filtering]);
+  const label = path ? nameOf(path) : "Home";
+  return h("div", { className: root ? "lf-root" : "lf-children" },
+    filtering && h("div", { className: "lf-filter" }, h(Icon, { name: "search", size: 17 }),
+      h("input", { type: "search", value: search, autoFocus: !root, placeholder: "Filter " + label, "aria-label": "Filter files in " + label,
+        onChange: e => setSearch(e.target.value) })),
+    h("ul", { className: root ? "lf-list" : "lf-branch", "aria-label": "Contents of " + label },
+      h(Entries, { key: filter, path, tree, filter })));
+}
 
+function Browser({ persona, busy, save, grants, focus, back }) {
+  const [root, setRoot] = useState("");
+  const [expanded, setExpanded] = useState(new Set());
+  const [refresh, setRefresh] = useState(0);
+  function toggle(path) {
+    setExpanded(previous => {
+      const next = new Set(previous);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+  const tree = { persona, busy, save, grants, expanded, toggle, refresh };
   return h("section", { "aria-label": "File browser", className: "lf-browser" },
     h("div", { className: "lf-bar" },
-      h("nav", { "aria-label": "Folder path" },
-        button(h(Icon, { name: "home", size: 18 }), () => go(""), { title: "Home", "aria-label": "Home folder" }),
-        underHome ? button("Home", () => go("")) : button("Computer", () => go("/")), ...crumbs),
-      h("div", { className: "lf-actions" }, underHome && button("Computer", () => go("/")),
-      button("Refresh", () => reload()))),
-    h("div", { className: "lf-filter" }, h(Icon, { name: "search", size: 17 }),
-      h("input", { type: "search", value: search, placeholder: "Filter this folder", "aria-label": "Filter this folder", onChange: e => setSearch(e.target.value) })),
-    error ? h("div", { className: "lf-empty", role: "alert" }, error, " ", button("Go up", () => go(parentOf(here))), " · ", button("Try again", () => reload()))
-      : !data ? h("div", { className: "lf-empty", role: "status" }, "Loading folder…")
-      : h("div", null,
-        data.current && h("ul", null, row(data.current, true)),
-        data.items.length ? h("ul", { className: "lf-list", key: filter + pages.at(-1), "aria-label": "Files and folders" }, ...data.items.map(x => row(x)))
-          : h("div", { className: "lf-empty" }, filter ? "No matching items." : "No visible files or folders."),
-        (pages.length > 1 || data.next !== null) && h("div", { className: "lf-bar" },
-          button("Previous", () => setPages(pages.slice(0, -1)), { disabled: pages.length === 1 }),
-          "Page " + pages.length, button("Next", () => setPages([...pages, data.next]), { disabled: data.next === null }))));
+      focus ? button("‹ Back to tree", back) : h("nav", { "aria-label": "Tree location" },
+        button("Home", () => setRoot(""), { "aria-pressed": !root }),
+        button("Computer", () => setRoot("/"), { "aria-pressed": !!root })),
+      h("div", { className: "lf-actions" },
+        button("Collapse all", () => setExpanded(new Set()), { disabled: !expanded.size }),
+        button("Refresh", () => setRefresh(n => n + 1)))),
+    focus && h("div", null, h("code", { className: "lf-path" }, parentOf(focus.path)),
+      h(Directory, { key: focus.path, tree, path: parentOf(focus.path), root: true, filtering: true, initialFilter: nameOf(focus.path) })),
+    h("div", { hidden: !!focus }, h(Directory, { key: root, tree, path: root, root: true, filtering: true })));
 }
 
 export default function LocalFiles() {
@@ -78,7 +123,7 @@ export default function LocalFiles() {
   const read = useApi("grants");
   const call = useCall();
   const [scope, setScope] = useState("");
-  const [{ path, initialFilter }, setFolder] = useState({ path: "", initialFilter: "" });
+  const [focus, setFocus] = useState(null);
   const saved = useRef(null);
   const top = useRef(null);
   const [busy, setBusy] = useState(false);
@@ -90,14 +135,14 @@ export default function LocalFiles() {
   const relevant = g => !fixed || g.persona === null || g.persona === fixed;
   const rules = grants.filter(relevant);
   const events = history.filter(relevant);
-  function go(path, initialFilter = "") {
-    setFolder({ path, initialFilter });
+  function go(target) {
+    setFocus(target);
     setError("");
     if (top.current?.getBoundingClientRect().top < 0) top.current.scrollIntoView({ block: "start" });
   }
   function show(g) {
     if (!fixed) setScope(g.persona || "");
-    go(parentOf(g.path), nameOf(g.path));
+    go(g);
   }
   async function change(body) {
     if (busy) return;
@@ -108,10 +153,13 @@ export default function LocalFiles() {
     finally { setBusy(false); }
   }
 
-  function save({ kind, path, rule }, mode) {
+  function save({ kind, path, rule }, mode, remember) {
     const all = persona === null;
     const writes = mode === "readwrite";
-    const run = () => change({ action: "set", persona, path, kind, mode, previous: rule?.id ?? null, confirmAll: all });
+    const run = () => {
+      remember();
+      return change({ action: "set", persona, path, kind, mode, previous: rule?.id ?? null, confirmAll: all });
+    };
     if (mode === "off" || (!writes && !all)) return run();
     const target = all ? "Every current and future bot, including Admin," : who(persona);
     const permission = writes ? " can create or overwrite text" : " can read text";
@@ -140,11 +188,11 @@ export default function LocalFiles() {
         saved.current.open = true;
         saved.current.scrollIntoView({ block: "nearest" });
       })),
-    local ? h("p", { className: "muted" }, "Open a folder to browse. Access starts read only. ",
+    local ? h("p", { className: "muted" }, "Expand folders by name. Switch on access to start in read-only mode. ",
       persona ? "This bot’s rules override All bots." : "All bots includes Admin and future bots. Personal rules still apply.")
       : h("p", { className: "muted" }, "View only. Browse and change access on an owner device."),
     error && h("p", { className: "error-line", role: "alert" }, error),
-    local && h(Browser, { key: JSON.stringify([path, persona, initialFilter]), persona, path, initialFilter, go, busy, save, grants }),
+    local && h(Browser, { persona, busy, save, grants, focus, back: () => go(null) }),
     local && h("p", { className: "muted lf-note" }, "Folders include subfolders and future files. Separate rules stay in effect. Hidden entries and links are excluded."),
     h("details", { className: "lf-saved", ref: saved, open: local ? undefined : true },
       h("summary", null, "Saved rules (" + rules.length + ")"),

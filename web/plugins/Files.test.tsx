@@ -17,9 +17,15 @@ async function page(local = true) {
 	s.on("GET", "/api/personas/ops/setup", () => ({ jobs: [], skills: [], mcp: [], connections: [] }));
 	s.on("GET", "/api/plugins/local-files/grants", () => ({ local, grants: [shared], history: [], bots: [{ id: "ops", name: "Ops" }] }));
 	s.on("GET", /^\/api\/plugins\/local-files\/browse/, (c) => {
-		const path = new URL(c.path, "http://localhost").searchParams.get("path") || "/home";
-		const item = path === "/home" ? folder : file;
-		return { home: "/home", path, items: [{ ...item, rule: shared }], next: null };
+		const query = new URL(c.path, "http://localhost").searchParams;
+		const path = query.get("path") || "/home";
+		const other = { kind: "folder", path: "/home/Photos", rule: null };
+		const nested = { ...folder, path: "/home/Docs/Work", rule: shared };
+		const offset = Number(query.get("offset"));
+		const items = path === "/home" ? [{ ...folder, rule: shared }, other]
+			: path === folder.path ? offset ? [{ ...file, path: "/home/Docs/extra.txt", rule: shared }] : [nested, { ...file, rule: shared }]
+			: [{ kind: "file", path: path + "/child.txt", rule: null }];
+		return { home: "/home", path, items, next: path === folder.path && !offset ? 2 : null };
 	});
 	s.on("POST", "/api/plugins/local-files/grants", () => ({}));
 	const click = async (label: string) => {
@@ -53,3 +59,40 @@ test("Settings starts on All bots and a remote browser gets only the saved rules
 		expect(s.posts()).toHaveLength(0);
 	}
 });
+
+for (const route of ["#/settings/plugin/local-files/access", "#/p/ops/setup/plugin/local-files/files"]) {
+	test("separate branches, extra pages and scroll survive a switch and refresh at " + route, async () => {
+		const s = await page();
+		await s.go(route);
+		await settle(10);
+		const find = (label: string) => s.root.querySelector<HTMLElement>('[aria-label="' + label + '"]');
+		expect(s.calls.filter(x => x.path.includes("/browse?"))).toHaveLength(1);
+		await s.click("Open Docs");
+		await s.click("Open Work");
+		await s.click("Open Photos");
+		await s.click("Show more in Docs");
+		const list = find("Contents of Home")!;
+		list.scrollTop = 135;
+		expect(find("Contents of Work")).toBeTruthy();
+		expect(find("Contents of Photos")).toBeTruthy();
+		expect(s.posts()).toHaveLength(0);
+		const toggle = find("Access to extra.txt")!;
+		await s.click("Access to extra.txt");
+		expect(s.posts()[0].body.path).toBe("/home/Docs/extra.txt");
+		expect(find("Access to extra.txt")).toBe(toggle);
+		expect(find("Contents of Home")).toBe(list);
+		expect(list.scrollTop).toBe(135);
+		for (const name of ["Docs", "Work", "Photos"]) expect(find("Collapse " + name)?.getAttribute("aria-expanded")).toBe("true");
+		await s.click("Collapse Docs");
+		expect(find("Contents of Work")).toBeNull();
+		expect(find("Contents of Photos")).toBeTruthy();
+		await s.click("Open Docs");
+		expect(find("Contents of Work")).toBeTruthy();
+		const collapse = [...s.root.querySelectorAll("button")].find(b => b.textContent === "Collapse all")!;
+		await act(async () => collapse.click());
+		await settle(6);
+		expect(find("Contents of Docs")).toBeNull();
+		expect(find("Contents of Photos")).toBeNull();
+		expect(s.posts()).toHaveLength(1);
+	});
+}
