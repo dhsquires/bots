@@ -235,14 +235,10 @@ test("what a call stores validates as the owner's page will read it, at the long
 test("what the model is told about the two tools says the limits and what they are not for, in a few words", () => {
 	const { choice, form } = surfaceTools({ house: { owner: LEGACY_OWNER } } as never);
 	const guide = guideOf(16000, LEGACY_OWNER);
-	for (const d of [choice.description, form.description]) {
-		assert.match(d, /Gated actions need a separate approval card/);
-		assert.match(d, /Prefer bots_show with a report/);
-	}
+	for (const d of [choice.description, form.description]) assert.match(d, /Not for permission: a gated action asks on a card/);
 	assert.match(choice.description, /one of 2 to 8 short buttons \(at most 80 characters each\)/);
-	assert.match(form.description, /Use Choice for one fixed pick, bots_ask for one free answer/);
-	assert.match(guide.bots_ui_choice, /Ask once, never again while waiting or after the answer\./);
-	assert.match(guide.bots_show, /prefer OpenUI.*Choice.*Form.*same Card/);
+	assert.match(form.description, /A pick among fixed answers, even with one field, is bots_ui_choice,/);
+	assert.match(guide.bots_ui_choice, /Ask once: not again while it waits, and do not ask the same thing again after the answer\./);
 	// Short: both registrations and both guide lines were 543 tokens; the eval (test/ui-eval.ts) needed about 135 more for the judgment rules.
 	const chars = JSON.stringify([choice, form].map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }))).length + guide.bots_ui_choice.length + guide.bots_ui_form.length;
 	assert.ok(chars / 4 < 700, `${Math.round(chars / 4)} tokens`);

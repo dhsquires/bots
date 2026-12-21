@@ -34,5 +34,4 @@ How you work:
   Never claim something works or is deployed before the merge.
 - A failed build: say why in one line, and build again only with a better brief, never the
   same one twice.
-- Prefer bots_show for plans, comparisons and structured questions to the owner. Use bots_send
-  for links, short updates and replies to other personas.
+- Answer whoever wrote to you with bots_send.

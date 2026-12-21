@@ -18,6 +18,7 @@ import { houseModels, resolveModel } from "../src/model.ts";
 import { LEGACY_OWNER } from "../src/owner.ts";
 import { buildPrompt, houseSection } from "../src/prompt.ts";
 import { houseTools, moreHouseTools } from "../src/tools/house.ts";
+import openui from "../plugins/openui/index.ts";
 import { readShow, showRefusal, showTool } from "../src/tools/show.ts";
 
 const BAR_WANTED = 0.9;
@@ -43,7 +44,7 @@ if (!model) throw new Error(`no model ${settings.id}`);
 
 const owner = LEGACY_OWNER;
 // Only the descriptions and schemas are read from the registrations, so the environment is the owner and nothing else.
-const bare = { house: { owner } } as never;
+const bare = { house: { owner }, plugins: { active: [{ plugin: openui }] } } as never;
 const tools = [houseTools(bare).send, moreHouseTools(bare).ask, showTool(bare)].map((t) => ({ name: t.name, description: t.description, parameters: t.parameters as object }));
 const REPEATS = Math.max(1, Number(process.env.BOTS_EVAL_REPEATS) || 3);
 const MAX_ROUNDS = 2;
@@ -58,7 +59,7 @@ const bad: string[] = [];
 const types: Record<string, number> = {};
 
 for (const c of cases) {
-	const system = [houseSection(owner, tools.map((t) => t.name), 16000), "", c.persona_md].join("\n");
+	const system = [houseSection(owner, tools.map((t) => t.name), 16000, undefined, "fresh", undefined, [], "mac", { bots_show: openui.display.guide(owner.id) }), "", c.persona_md].join("\n");
 	const msg = c.as === "schedule"
 		? { meta: { id: "fire1", from: "bots", to: "eval", thread: "fire1", hop: 0, created: new Date().toISOString(), kind: "schedule", note: `${owner.id} cron 0 9 * * 1` }, body: `${c.message}\n`, path: "" }
 		: { meta: { id: "m1", from: owner.id, to: "eval", thread: "m1", hop: 0, created: new Date().toISOString(), kind: "message" }, body: `${c.message}\n`, path: "" };
@@ -91,7 +92,7 @@ for (const c of cases) {
 				}
 				break;
 			}
-			const b = readShow(call.arguments?.block, call.arguments?.text, owner);
+			const b = readShow(call.arguments?.block, call.arguments?.text, owner, openui.display);
 			if (!("path" in b)) {
 				if (!b.block || (c.input && b.spec?.kind !== c.input)) {
 					outcome = b.block ? "missing input" : "question only";

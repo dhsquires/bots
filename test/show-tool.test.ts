@@ -8,6 +8,7 @@ import type { JsonObject } from "@earendil-works/pi-durable";
 import { blockText, EXAMPLE, readBlock, type Block } from "../src/block.ts";
 import { parse, type House } from "../src/house.ts";
 import { actionId, findMessage, listSurfaces } from "../src/surface.ts";
+import openui from "../plugins/openui/index.ts";
 import { readShow } from "../src/tools/show.ts";
 import { isTrusted } from "../src/gate.ts";
 import { callTools, makeHouse, openRuntime, persona } from "./helpers.ts";
@@ -39,7 +40,7 @@ test("a persona's call writes one message to the owner: the tree in its block he
 test("a block that does not check is refused with where and what, and nothing is written", async () => {
 	const house = makeHouse({ chief: persona("Chief.") });
 	const [r] = await callTools(house, "chief", [["bots_show", { block: `root = Card("Disk", [Stat("Free", "85%")])` }]]);
-	assert.match(r.text, /^Not shown: VALIDATION_FAILED at \/block: a block needs at least two items .* Fix it and call again\.$/);
+	assert.match(r.text, /^Not shown: VALIDATION_FAILED at \/block: a block needs at least two items .* Fix it and call again, or say it in words with bots_send\.$/);
 	assert.equal(blocks(house).length, 0);
 });
 
@@ -58,8 +59,18 @@ const ROUTES = `root = Card("Routes", [times, pick])
 times = BarChart("Travel", [Bar("Train", 35), Bar("Bus", 50)], "min")
 pick = ${PICK}`;
 
-test("one OpenUI report and choice share a message, thread, plain fallback and the standalone tools' cap", async () => {
+test("without a display plugin bots_show stays display-only", async () => {
 	const house = makeHouse({ chief: persona("Chief.") });
+	const [r] = await callTools(house, "chief", [["bots_show", { block: ROUTES }]]);
+	assert.match(r.text, /Choice is not a component/);
+	assert.equal(listSurfaces(house, "chief").length, 0);
+	assert.equal(blocks(house).length, 0);
+});
+
+const withPlugin = `plugins: [${JSON.stringify(path.resolve("plugins/openui"))}]\n`;
+
+test("one OpenUI report and choice share a message, thread, plain fallback and the standalone tools' cap", async () => {
+	const house = makeHouse({ chief: persona("Chief.") }, withPlugin);
 	const results = await callTools(house, "chief", [
 		["bots_show", { block: ROUTES, text: "Two routes.", thread: "trip" }],
 		["bots_ui_choice", { question: "When?", options: ["Now", "Later"] }],
@@ -77,7 +88,7 @@ test("one OpenUI report and choice share a message, thread, plain fallback and t
 });
 
 test("an OpenUI form validates required fields, accepts once and sends only an untrusted answer from bots", async () => {
-	const house = makeHouse({ chief: persona("Chief.") });
+	const house = makeHouse({ chief: persona("Chief.") }, withPlugin);
 	const block = `root = Card("Visit", [Stat("Seats left", 3), form])
 form = Form("Trip details", [Field("Route", "choice", true, ["Train", "Bus"]), Field("Day", "date", required=true), Field("Seats", "number"), Field("Notes", "text", false)], "Send details")`;
 	const [result] = await callTools(house, "chief", [["bots_show", { block }]]);
@@ -99,9 +110,9 @@ form = Form("Trip details", [Field("Route", "choice", true, ["Train", "Bus"]), F
 });
 
 test("standalone OpenUI controls use the surface validators and a refused card writes neither half", async () => {
-	const house = makeHouse({ chief: persona("Chief.") });
+	const house = makeHouse({ chief: persona("Chief.") }, withPlugin);
 	for (const [source, kind] of [[PICK, "choice"], ['Form("Trip", [Field("When", "date")], "Send")', "form"]]) {
-		const result = readShow("root = " + source, undefined, house.owner);
+		const result = readShow("root = " + source, undefined, house.owner, openui.display);
 		assert.ok(!("path" in result));
 		assert.equal(result.spec?.kind, kind);
 		assert.equal(result.block, undefined);
