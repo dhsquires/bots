@@ -8,17 +8,16 @@ import os from "node:os";
 import path from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { ImageContent } from "@earendil-works/pi-ai";
-import { defineTool, type ToolExecutionApi } from "@earendil-works/pi-durable";
-import { arr, bool, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import type { PluginEnv } from "../../src/plugin-api.ts";
-import { escapeControls, HIDDEN, host } from "../../src/plugin-util.ts";
 import { exec, HOME, runOf } from "./exec.ts";
+import type { ToolExecutionApi } from "@earendil-works/pi-durable";
+import { HIDDEN, arr, bool, defineTool, escapeControls, num, obj, oneOf, opt, str } from "./own.ts";
 
 export const bins = {
 	imagegen: () => process.env.BOTS_IMAGEGEN_BIN ?? path.join(HOME, ".local", "bin", "imagegen"),
 	videogen: () => process.env.BOTS_VIDEOGEN_BIN ?? path.join(HOME, ".local", "bin", "videogen"),
-	// Homebrew's on a Mac; elsewhere the first of the usual places that exists (a path that does not is "no ffmpeg", which the contact sheet reads as none).
-	ffmpeg: () => process.env.BOTS_FFMPEG_BIN ?? (host().os === "darwin" ? "/opt/homebrew/bin/ffmpeg" : ["/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"].find((p) => fs.existsSync(p)) ?? "/usr/bin/ffmpeg"),
+	// The first of the usual places that exists, Homebrew's first (a path that does not is "no ffmpeg", which the contact sheet reads as none).
+	ffmpeg: () => process.env.BOTS_FFMPEG_BIN ?? (["/opt/homebrew/bin/ffmpeg", "/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"].find((p) => fs.existsSync(p)) ?? "/opt/homebrew/bin/ffmpeg"),
 };
 
 /** What the CLIs get: HOME, TMPDIR and a PATH with ~/.local/bin (videogen shot runs imagegen) and Homebrew (ffmpeg). */

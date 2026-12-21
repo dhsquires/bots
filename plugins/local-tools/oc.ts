@@ -1,11 +1,9 @@
 // oc: the web through only-cli, read-only. A port of ~/.config/opencode/plugins/oc.js.
 import fs from "node:fs";
 import path from "node:path";
-import { defineTool } from "@earendil-works/pi-durable";
-import { num, obj, opt, str } from "@earendil-works/pi-schema";
 import type { PluginEnv } from "../../src/plugin-api.ts";
-import { escapeControls } from "../../src/plugin-util.ts";
 import { exec, first, HOME, onPath, PATH, runOf } from "./exec.ts";
+import { defineTool, escapeControls, num, obj, opt, str } from "./own.ts";
 
 /** only-cli's cli.js (the `oc` on PATH is a node script): run with this node, so launchd's PATH needs no nvm. */
 export function ocScript(): string | undefined {

@@ -20,7 +20,7 @@ export type PluginsJson = {
 	/** The file the report is about: the plugins bots.yaml lists, or the one folder asked for. */
 	listed: number;
 	only: string | null;
-	plugins: { name: string | null; spec: string; path: string | null; state: "loaded" | "failed" | "refused"; error: string | null; description: string | null; tools: { name: string; says: string; available: string | null; warning: string | null; min_timeout: string | null }[]; skipped: { name: string; why: string }[] }[];
+	plugins: { name: string | null; spec: string; path: string | null; state: "loaded" | "failed" | "refused"; error: string | null; gone?: true; description: string | null; tools: { name: string; says: string; available: string | null; warning: string | null; min_timeout: string | null }[]; skipped: { name: string; why: string }[] }[];
 	/** Personas that do not load, and personas that name a tool no listed plugin gives; empty when one folder alone was asked for. */
 	persona_errors: { persona: string; why: string }[];
 	persona_missing: { persona: string; tools: string[] }[];
@@ -37,7 +37,7 @@ export type PluginsJson = {
 export function judgePlugins(j: PluginsJson | undefined): string | undefined {
 	if (!j) return "the check did not answer";
 	if ("error" in j) return j.error;
-	const bad = j.plugins.filter((p) => p.state !== "loaded");
+	const bad = j.plugins.filter((p) => p.state !== "loaded" && !p.gone);
 	if (bad.length) return bad.map((p) => `${p.name ?? p.spec}: ${p.state}${p.error ? ` (${p.error})` : ""}`).join("; ");
 	return j.start_refusal ?? undefined;
 }
@@ -100,7 +100,7 @@ export async function pluginCommand(houseDir: string, argv: string[], env: NodeJ
 			}
 			for (const s of r.skipped) out(`  ${s.name}: not installed, ${s.why}`);
 			skipped += r.skipped.length;
-			if (r.state !== "loaded") bad++;
+			if (r.state !== "loaded" && !r.gone) bad++;
 		}
 		// A tool left out for its name is the documented design, and a deploy check must still see it.
 		if (skipped) {
@@ -143,6 +143,7 @@ export async function pluginCommand(houseDir: string, argv: string[], env: NodeJ
 					path: r.path ?? null,
 					state: r.state,
 					error: r.error ?? null,
+					...(r.gone ? { gone: true as const } : {}),
 					description: r.description ?? null,
 					tools: r.tools.map((t) => ({ name: t.name, says: declarationWords(t), available: t.available ?? null, warning: t.warning ?? null, min_timeout: t.minTimeoutMs === undefined ? null : formatDuration(t.minTimeoutMs) })),
 					skipped: r.skipped,

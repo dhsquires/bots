@@ -12,7 +12,7 @@ import path from "node:path";
 import { ensureOwnDir } from "./secret-file.ts";
 import { writeAtomic } from "./fsx.ts";
 
-export type Subscription = { endpoint: string; keys: { p256dh: string; auth: string }; added: string; label: string };
+export type Subscription = { endpoint: string; keys: { p256dh: string; auth: string }; added: string; label: string; /** The device that turned it on (src/devices.ts), when its token was a device's: removing the device removes it. */ device?: string };
 export type Vapid = { publicKey: string; privateJwk: crypto.JsonWebKey };
 
 /** The push services a subscription may name: the endpoint's host ends with one of these. */
@@ -71,9 +71,9 @@ export function checkSubscription(s: unknown): string | undefined {
 }
 
 /** Adds or refreshes one subscription (by endpoint), keeping at most MAX_SUBSCRIPTIONS, newest last. */
-export function addSubscription(s: { endpoint: string; keys: { p256dh: string; auth: string } }, label: string, now: Date, env: NodeJS.ProcessEnv = process.env): Subscription[] {
+export function addSubscription(s: { endpoint: string; keys: { p256dh: string; auth: string } }, label: string, now: Date, env: NodeJS.ProcessEnv = process.env, device?: string): Subscription[] {
 	const rest = readSubscriptions(env).filter((x) => x.endpoint !== s.endpoint);
-	const subs = [...rest, { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth }, added: now.toISOString(), label: label.slice(0, 80) }].slice(-MAX_SUBSCRIPTIONS);
+	const subs = [...rest, { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth }, added: now.toISOString(), label: label.slice(0, 80), ...(device ? { device } : {}) }].slice(-MAX_SUBSCRIPTIONS);
 	writeSubscriptions(subs, env);
 	return subs;
 }
@@ -83,6 +83,14 @@ export function removeSubscription(endpoint: string, env: NodeJS.ProcessEnv = pr
 	const rest = subs.filter((x) => x.endpoint !== endpoint);
 	if (rest.length !== subs.length) writeSubscriptions(rest, env);
 	return rest.length !== subs.length;
+}
+
+/** Drops the subscriptions one device turned on, or all of them: a browser that is shut out is told nothing more. */
+export function removeSubscriptionsOf(device: string | "all", env: NodeJS.ProcessEnv = process.env): number {
+	const subs = readSubscriptions(env);
+	const rest = device === "all" ? [] : subs.filter((x) => x.device !== device);
+	if (rest.length !== subs.length) writeSubscriptions(rest, env);
+	return subs.length - rest.length;
 }
 
 /** The body of one push: the payload encrypted for the subscription (RFC 8291, aes128gcm, one record). `salt` and `local` are a test's. */

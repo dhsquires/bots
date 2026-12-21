@@ -8,7 +8,7 @@ A plugin is how bots grows without the core growing: trusted code you install th
 
 | To add | Declare | Example |
 | --- | --- | --- |
-| A tool a persona can hold | `tools(env)` | `plugins/moon`, `plugins/local-tools` |
+| A tool a persona can hold | `tools(env)` | `plugins/moon` |
 | Several tools behind one switch | `optIns` | `plugins/tasks` (`tasks` gives eight) |
 | A setting in bots.yaml | `config: {key, parse}` | `voice:`, `tasks_daily` |
 | Fields of that setting on the Settings page | `config.settings` | `tasks_daily`, `voice.persona` |
@@ -32,7 +32,7 @@ A plugin is how bots grows without the core growing: trusted code you install th
 
 A tool, a hook and a route of one plugin are one module: state they share lives in the module, kept per house (a process can open several houses; the tests do), keyed by `env.work`.
 
-The types are in `src/plugin-api.ts`, which has nothing but types, `PLUGIN_API` and one identity function, and the core's helpers a plugin may import are in `src/plugin-util.ts` ([The helpers](#the-helpers)); the loader in `src/plugin.ts`, the hooks' host in `src/plugin-house.ts` and every other file of `src/` are not API. `plugins/moon/index.ts` is a complete example you can copy (one tool, no program, no network), `plugins/local-tools` is the owner's own six tools, `plugins/voice` is [Voice](voice.md), a plugin with no tools: a bots.yaml key, a service, a socket and a page, and `plugins/openai` is the model provider every house has. Both import `src/plugin-util.ts` at runtime, so neither is a template for a plugin outside this repo. While the API is experimental, Pi Durable's tool types (`ToolRegistration`, `ToolExecutionApi`) and chord's `Context` are part of it: a change to them in a Pi Durable release is a change to this API.
+The types are in `src/plugin-api.ts`, which has nothing but types, `PLUGIN_API` and one identity function, and the core's helpers a plugin may import are in `src/plugin-util.ts` ([The helpers](#the-helpers)); the loader in `src/plugin.ts`, the hooks' host in `src/plugin-house.ts` and every other file of `src/` are not API. `plugins/moon/index.ts` is a complete example you can copy (one tool, no program, no network), `plugins/local-tools` is the maintainer's own six tools, in the repository for its tests and left out of a release ([Plugins in the core](plugins-core.md)), `plugins/voice` is [Voice](voice.md), a plugin with no tools: a bots.yaml key, a service, a socket and a page, and `plugins/openai` is the model provider every house has. Both import `src/plugin-util.ts` at runtime, so neither is a template for a plugin outside this repo. While the API is experimental, Pi Durable's tool types (`ToolRegistration`, `ToolExecutionApi`) and chord's `Context` are part of it: a change to them in a Pi Durable release is a change to this API.
 
 ## Install one
 

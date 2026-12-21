@@ -23,7 +23,7 @@ import type { Runtime } from "./runtime.ts";
 import { escapeControls } from "./text.ts";
 import { readToolChanges, type ToolChange } from "./setup-log.ts";
 import { listSurfaces, readSurface, shownBy, surfaceView } from "./surface.ts";
-import { error, json, jsonOf, readJson, type Res } from "./web-http.ts";
+import { error, json, jsonOf, readJson, type PageTokens, type Res } from "./web-http.ts";
 
 /** What of the runtime these routes use. */
 export type MessagesHost = Pick<Runtime, "house" | "answerSurface" | "askAdminAboutCast" | "bus" | "deliver" | "deliverSteered" | "now" | "passOn" | "personas" | "recall" | "surfaceGet" | "surfacesOpen" | "toolLabel">;
@@ -251,8 +251,8 @@ function limitOf(url: URL, fallback: number): number | undefined {
 
 
 /** The routes, given the page's token: an answer to a surface that carries it is refused. */
-export function messageRoutes(o: { token: string }) {
-	const { token } = o;
+export function messageRoutes(o: { tokens: PageTokens }) {
+	const { tokens } = o;
 
 	/** Answers a route under MESSAGE_PREFIXES; false when it is none of these. */
 	async function handle(r: MessagesHost, req: http.IncomingMessage, res: Res, method: string, route: string, url: URL): Promise<boolean> {
@@ -275,7 +275,7 @@ export function messageRoutes(o: { token: string }) {
 			if (!got.ok) return reply(got.status, { error: got.error });
 			const body = got.value;
 			// What is typed goes to a persona: the token that lets this page act is never sent on.
-			if (holds(body, token)) return reply(400, { error: "That looks like the bots token; it is never sent to a bot." });
+			if (tokens(req).some((t) => holds(body, t))) return reply(400, { error: "That looks like the bots token; it is never sent to a bot." });
 			const out = r.answerSurface(decodeURIComponent(surfaceRoute[1]), body as Record<string, unknown>);
 			return reply(out.status, out.body);
 		}

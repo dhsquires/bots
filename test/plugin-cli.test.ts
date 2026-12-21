@@ -169,3 +169,10 @@ test("plugins --json carries startRefusal's sentence for a file with no plugins 
 	assert.ok("start_refusal" in j);
 	assert.match(judgePlugins(j)!, /bots\.yaml has no plugins: key, and ops names moon_phase, which nothing gives/);
 });
+
+test("judgePlugins: a plugin a release dropped does not stop a start", () => {
+	const plugin = { name: null, spec: "~/.local/share/bots/current/plugins/local-tools", path: null, state: "failed", error: "bots no longer comes with this plugin", description: null, tools: [], skipped: [] };
+	const j = { ok: true, listed: 1, only: null, plugins: [{ ...plugin, gone: true }], persona_errors: [], persona_missing: [], start_refusal: null } as unknown as PluginsJson;
+	assert.equal(judgePlugins(j), undefined);
+	assert.match(judgePlugins({ ...j, plugins: [plugin] } as unknown as PluginsJson)!, /failed/);
+});

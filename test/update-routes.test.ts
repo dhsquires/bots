@@ -25,7 +25,7 @@ test("a sign-in code is made only with the token, is traded once for the token, 
 		assert.deepEqual([ok.status, ok.body.token], [200, TOKEN]);
 		const again = await from(made.body.code);
 		assert.equal(again.status, 410);
-		assert.match(again.body.error, /used already or is too old\. Run bots open again\./);
+		assert.match(again.body.error, /used already or is too old\. Make a new one: bots open/);
 		assert.equal((await from("not-a-code-at-all-not-a-code")).status, 410);
 		assert.equal((await r.call("POST", "/api/signin", undefined, { token: false, raw: "{nope" })).status, 400);
 	} finally {

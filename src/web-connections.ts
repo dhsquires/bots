@@ -15,7 +15,7 @@ import { credentialOf, headerWith, parsePaste, pasteDefinition } from "./mcp-pas
 import { ConnectionsFileError, CONN_NAME, isLoopback, ownItemSentence, parseConnection, readConnectionsFile, shellReach, slotsOf, uiDefinitionProblem, writeConnection, type Connection, type Slot } from "./connections.ts";
 import { gitDefinition, matchesCard, pendingGitCard } from "./git-card.ts";
 import type { KeychainError } from "./keychain.ts";
-import { callbackFor, callbackUrls, ctEq, error, fromOwnerDevice, fromThisMac, json, jsonOf, type Res } from "./web-http.ts";
+import { callbackFor, callbackUrls, ctEq, error, fromOwnerDevice, fromThisMac, json, jsonOf, type PageTokens, type Res } from "./web-http.ts";
 
 /** What of the runtime these routes use. */
 export type ConnectionsHost = Pick<Runtime, "house" | "broker" | "personas" | "gate" | "bus" | "log" | "now" | "reserved" | "connectionsHash" | "connectionsFile" | "appPluginOf" | "pluginToolOf" | "grantRows" | "applyConnection" | "releaseConnection" | "connectionHolders" | "mcp">;
@@ -166,8 +166,8 @@ function consentFailureText(reason: string | undefined, file = false): string {
 }
 
 
-export function connectionRoutes(o: { config: Config; token: string; deps?: McpDeps }) {
-	const { config, token } = o;
+export function connectionRoutes(o: { config: Config; tokens: PageTokens; deps?: McpDeps }) {
+	const { config, tokens } = o;
 	const deps = o.deps ?? {};
 	let listing: Promise<{ connections: unknown[]; version: string }> | undefined;
 	// One Keychain write at a time, and at most SECRET_OPS in a window, counted on the runtime's clock.
@@ -202,7 +202,7 @@ export function connectionRoutes(o: { config: Config; token: string; deps?: McpD
 				const v = (body as { value?: unknown } | null)?.value;
 				if (keys.length !== 1 || keys[0] !== "value" || typeof v !== "string" || !v) return refuse(400, 'The body must be {"value": "..."} with the secret as text.');
 				if (/[\0-\x1f\x7f]/.test(v) || v !== v.trim()) return refuse(400, "The value has a control character or a space at either end. Nothing was changed.");
-				if (ctEq(v, token)) return refuse(400, "That is this page's own access token, not a secret for the connection. Nothing was changed.");
+				if (tokens(req).some((t) => ctEq(v, t))) return refuse(400, "That is this page's own access token, not a secret for the connection. Nothing was changed.");
 				value = v;
 			}
 			const out = await secretApply(r, c, name, slot as Slot, set, value, "settings");
@@ -294,7 +294,7 @@ export function connectionRoutes(o: { config: Config; token: string; deps?: McpD
 	function pluginApps(r: ConnectionsHost, plugin: string): { apps: PluginApps; secret: PluginSecret } {
 		const answer = (o: { status: number; body: Record<string, unknown> }): PluginAppAnswer => (o.status < 300 ? { ok: true } : { ok: false, status: o.status, error: String(o.body.error ?? "refused") });
 		const mine = (name: string) => name.startsWith(`${plugin}-`);
-		const valueProblem = (v: string) => (!v || /[\0-\x1f\x7f]/.test(v) || v !== v.trim() ? "The value is empty, or has a control character or a space at either end." : ctEq(v, token) ? "That is this page's own access token." : undefined);
+		const valueProblem = (v: string) => (!v || /[\0-\x1f\x7f]/.test(v) || v !== v.trim() ? "The value is empty, or has a control character or a space at either end." : tokens().some((t) => ctEq(v, t)) ? "That is this page's own access token." : undefined);
 		const setSecret = async (name: string, value: string): Promise<PluginAppAnswer> => {
 			const c = r.broker.get(name);
 			if (!mine(name) || !c) return { ok: false, status: 404, error: `No app ${name} of ${plugin}.` };
@@ -486,7 +486,7 @@ export function connectionRoutes(o: { config: Config; token: string; deps?: McpD
 		if (typed === undefined && p.placeholder) return reply(422, { error: `The value of ${s.header.name} is a placeholder (${escapeControls(p.placeholder).slice(0, 40)}), not a key. Type the real key below.`, fix: "key", found });
 		const secret = typed ?? credentialOf(s.header).secret;
 		if (!secret || /[\0-\x1f\x7f]/.test(secret) || secret !== secret.trim()) return reply(400, { error: "The key is empty, or has a control character or a space at either end. Nothing was changed.", fix: "key", found });
-		if (ctEq(secret, token)) return reply(400, { error: "That is this page's own access token, not the server's key. Nothing was changed.", fix: "key", found });
+		if (tokens(req).some((t) => ctEq(secret, t))) return reply(400, { error: "That is this page's own access token, not the server's key. Nothing was changed.", fix: "key", found });
 		if (Buffer.byteLength(secret) > (r.broker.store.kind === "file" ? 65536 : 1400)) return reply(400, { error: `The key is too long for the ${r.broker.store.kind === "file" ? "secret store (64 KB at most)" : "Keychain (about 1.4 KB at most)"}. Nothing was changed.`, found });
 		const def = pasteDefinition(s, description);
 		const problem = uiDefinitionProblem(name, def, (h) => config.allowedHosts.includes(h));

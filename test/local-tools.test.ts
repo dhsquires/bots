@@ -275,3 +275,24 @@ test("the guide lines carry the owner's name and nothing else changes with it", 
 	assert.equal(got.catalog.get("kb_search")!.guide, "kb_search(query) searches Sam's knowledge bases; kb_search(path, heading?) reads an article a hit names.");
 	assert.match(got.catalog.get("vox")!.guide, /^vox\(line\): say one short line aloud on Sam's speaker/);
 });
+
+test("a copy of the folder outside the repo loads: it imports nothing at runtime but node and its own files, and its own helpers match the originals", async () => {
+	const copy = path.join(scratch, "house", "plugins", "local-tools");
+	fs.cpSync(LOCAL, copy, { recursive: true });
+	const house = makeHouse({}, "", { legacy: false });
+	const got = installPlugins(await loadPlugins([copy], house.root), pluginEnv(house, () => {}, Date.now), reservedNames([]));
+	assert.deepEqual(got.report.map((r) => [r.name, r.state]), [["local-tools", "loaded"]]);
+	assert.deepEqual([...got.catalog.keys()], ["oc", "kb_search", "vox", "check", "imagegen", "videogen"]);
+
+	const own = await import("../plugins/local-tools/own.ts");
+	const s = await import("@earendil-works/pi-schema");
+	const make = (b: Pick<typeof s, "obj" | "opt" | "str" | "num" | "bool" | "oneOf" | "arr">) => [
+		b.obj({ a: b.str({ description: "x" }), n: b.opt(b.num({ description: "n" })), c: b.opt(b.oneOf(["p", "q"], { description: "d" })), l: b.opt(b.arr(b.str())), y: b.opt(b.bool()) }),
+		b.obj({ only: b.opt(b.str()) }),
+	];
+	assert.deepEqual(make(own), make(s));
+	assert.equal(JSON.stringify(make(own)), JSON.stringify(make(s)), "the same keys in the same order");
+	const text = await import("../src/text.ts");
+	assert.equal(own.HIDDEN.source, text.HIDDEN.source);
+	assert.equal(own.escapeControls("a\u202eb\u0000"), text.escapeControls("a\u202eb\u0000"));
+});

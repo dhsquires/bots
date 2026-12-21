@@ -16,7 +16,7 @@ import { flatAssets, type Asset } from "./ui-files.ts";
 import type { Host } from "./platform.ts";
 import { confine, CORE_HEADERS, readConfined, readHeaders, split, statConfined, ulid, writeConfined, type House, type Message } from "./house.ts";
 import { CHECKOUT, expandHome, realOr, within } from "./shell-box.ts";
-import { TOOL_NAME } from "./persona.ts";
+import { hashText, TOOL_NAME } from "./persona.ts";
 import { hasHidden } from "./text.ts";
 import { PROVIDER_PLUGINS } from "./providers.ts";
 import { caller, text } from "./tools/common.ts";
@@ -48,7 +48,7 @@ export type Declared = {
 	ask?: PluginAsk;
 };
 export type ToolCatalog = ReadonlyMap<string, Declared>;
-export type PluginLoad = { spec: string; path?: string; /** The real path of the file imported: inside `path`, or where a linked index file leads. */ entry?: string; /** The plugin's `ui` folder, real and inside its own. */ ui?: string; plugin?: Plugin; state: "loaded" | "failed" | "refused"; error?: string };
+export type PluginLoad = { spec: string; path?: string; /** The real path of the file imported: inside `path`, or where a linked index file leads. */ entry?: string; /** The plugin's `ui` folder, real and inside its own. */ ui?: string; plugin?: Plugin; state: "loaded" | "failed" | "refused"; error?: string; /** See GONE. */ gone?: true };
 /** A loaded plugin as the web side serves it: its pages and files, and the bots.yaml value its config key parsed to (undefined when the key is absent). */
 export type Active = { name: string; plugin: Plugin; pages: readonly PluginPage[]; files: Map<string, Asset>; config: unknown };
 export type PluginReport = {
@@ -63,6 +63,8 @@ export type PluginReport = {
 	service?: boolean;
 	state: "loaded" | "failed" | "refused";
 	error?: string;
+	/** It came with an earlier bots and this one does not carry it (GONE): not loaded, and no reason to refuse the start. */
+	gone?: true;
 	/** What of a loaded plugin did not start (a message kind another plugin has, its house() or its service's start() threw): it is on, and that part of it is off. */
 	problems?: string[];
 	tools: { name: string; label: string; effect: Effect; /** The plugin said it; false: the core defaulted it to write. */ effectDeclared: boolean; taints: boolean; workers: boolean; minTimeoutMs?: number; warning?: string; available: string | undefined; /** A tool an opt-in gives: that opt-in. */ in?: string; /** An opt-in: the tools it gives. */ gives?: readonly string[] }[];
@@ -219,17 +221,26 @@ export function placeProblem(real: string, house: string, writes: readonly strin
  * state, never a throw; the caller decides whether to start (the runtime does not). A module that is slow keeps running after
  * the timeout reports it failed (a promise cannot be cancelled): the timeout is for plugins outside this repo and its timer does not hold the process.
  */
-export async function loadPlugins(specs: readonly string[], houseRoot: string, opts: { timeoutMs?: number } = {}): Promise<PluginLoad[]> {
+/**
+ * What a listed plugin's card and the owner's notice say when its folder was one of bots' own `plugins/` and this version has none of that name:
+ * a release dropped it. Such a plugin is not loaded and does not stop the start, since the update that took it away would otherwise never start,
+ * and the owner could not open Settings to remove the line.
+ */
+export const GONE = "bots no longer comes with this plugin, so it is not loaded and its tools are off. Remove it in Settings, Plugins.";
+
+export async function loadPlugins(specs: readonly string[], houseRoot: string, opts: { timeoutMs?: number; repoPlugins?: string } = {}): Promise<PluginLoad[]> {
 	const house = realOr(houseRoot);
+	const own = realOr(opts.repoPlugins ?? path.join(CHECKOUT, "plugins"));
 	const writes = personaShellWrites(house);
 	const out: PluginLoad[] = [];
 	for (const spec of specs) {
 		const fail = (error: string, state: "failed" | "refused" = "failed", real?: string): PluginLoad => ({ spec, ...(real ? { path: real } : {}), state, error });
 		let real: string;
+		const abs = path.resolve(house, expandHome(spec));
 		try {
-			real = fs.realpathSync(path.resolve(house, expandHome(spec)));
+			real = fs.realpathSync(abs);
 		} catch {
-			out.push(fail(`not found: ${spec}`));
+			out.push(realOr(path.dirname(abs)) === own ? { ...fail(GONE), gone: true } : fail(`not found: ${spec}`));
 			continue;
 		}
 		const place = placeProblem(real, house, writes);
@@ -512,7 +523,7 @@ export function installPlugins(loads: readonly PluginLoad[], env: PluginEnv, res
 	const claims = out.claims as Map<string, string>;
 	const names = new Set<string>();
 	for (const load of loads) {
-		const entry: PluginReport = { spec: load.spec, ...(load.path ? { path: load.path } : {}), ...(load.entry ? { entry: load.entry } : {}), ...(load.plugin ? { name: load.plugin.name } : {}), state: load.state, ...(load.error ? { error: load.error } : {}), tools: [], skipped: [] };
+		const entry: PluginReport = { spec: load.spec, ...(load.path ? { path: load.path } : {}), ...(load.entry ? { entry: load.entry } : {}), ...(load.plugin ? { name: load.plugin.name } : {}), state: load.state, ...(load.error ? { error: load.error } : {}), ...(load.gone ? { gone: true as const } : {}), tools: [], skipped: [] };
 		out.report.push(entry);
 		const plugin = load.plugin;
 		if (load.state !== "loaded" || !plugin) continue;
@@ -788,9 +799,21 @@ export function pluginProblem(report: readonly PluginReport[], name: string, tex
 	if (r) (r.problems ??= []).push(text);
 }
 
-/** Why a start is refused because a plugin did not load, or undefined: a plugin that does not load stops the start, so personas never lose a tool in silence. */
+/**
+ * What the owner is told of the plugins at a start, each with its log line: a tool a plugin could not install (its name is a core tool's, an MCP
+ * server's or an earlier plugin's), and a plugin a release dropped (GONE).
+ */
+export function pluginNotices(report: readonly PluginReport[]): { warn: string; text: string; id: string }[] {
+	return report.flatMap((r) => {
+		const name = r.name ?? path.basename(r.spec);
+		const gone = r.gone ? [{ warn: `${name}: not loaded, bots no longer comes with it`, text: `The plugin ${name} is in bots.yaml, and ${GONE}`, id: `plugin-gone-${hashText(r.spec)}` }] : [];
+		return [...gone, ...r.skipped.map((s) => ({ warn: `${r.name}: its tool ${s.name} is not installed: ${s.why}`, text: `The plugin ${r.name} gives a tool called ${s.name}, which is not installed: ${s.why}. Its other tools work.`, id: `plugin-skip-${hashText(`${r.name} ${s.name} ${s.why}`)}` }))];
+	});
+}
+
+/** Why a start is refused because a plugin did not load, or undefined: a plugin that does not load stops the start, so personas never lose a tool in silence. One a release dropped (GONE) does not: the owner is told instead. */
 export function unloadedRefusal(report: readonly PluginReport[]): string | undefined {
-	const unloaded = report.filter((r) => r.state !== "loaded");
+	const unloaded = report.filter((r) => r.state !== "loaded" && !r.gone);
 	return unloaded.length ? `the plugin${unloaded.length > 1 ? "s" : ""} named in bots.yaml did not load: ${unloaded.map((r) => `${r.spec}: ${r.error}`).join("; ")}` : undefined;
 }
 

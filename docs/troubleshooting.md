@@ -14,7 +14,7 @@ The browser says it cannot reach `127.0.0.1`. bots is not running, or not yet.
 
 ## The page asks for a token
 
-This browser has not signed in yet, or it forgot (a private window, cleared data). Run `bots open`: it signs in the browser on this computer. Another computer or a phone signs in by pasting the token from `~/.config/bots/token` ([Running](running.md#signing-in)).
+This browser has not signed in yet, or it forgot (a private window, cleared data). Run `bots open`: it signs in the browser on this computer. Another computer or a phone is let in from a browser that is signed in: Settings, System, Devices makes a link and a QR code for it ([Running](running.md#signing-in)).
 
 ## Messages wait and nothing answers
 

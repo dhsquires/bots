@@ -1,11 +1,9 @@
 // vox: one line on the owner's speaker. A port of ~/.config/opencode/plugins/vox.js.
 import { spawn } from "node:child_process";
 import path from "node:path";
-import { defineTool } from "@earendil-works/pi-durable";
-import { obj, str } from "@earendil-works/pi-schema";
 import type { PluginEnv } from "../../src/plugin-api.ts";
-import { HIDDEN } from "../../src/plugin-util.ts";
 import { first, HOME, onPath, runOf } from "./exec.ts";
+import { HIDDEN, defineTool, obj, str } from "./own.ts";
 
 /** The vox program, or undefined when it is not installed here. */
 export const voxBin = (): string | undefined => process.env.BOTS_VOX_BIN ?? first([...onPath("vox"), path.join(HOME, ".local", "bin", "vox"), "/opt/homebrew/bin/vox"]);
