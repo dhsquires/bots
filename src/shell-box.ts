@@ -140,31 +140,36 @@ export function shellPathProblem(houseRoot: string, spelled: string): string | u
 }
 
 /** shellPathProblem's answer, with the real path it checked when it passes: the one path a command may then use. */
-export function checkPath(houseRoot: string, spelled: string): { why?: string; real?: string } {
+export function checkPath(houseRoot: string, spelled: string) {
+	return pathChecker(houseRoot)(spelled);
+}
+
+/** Snapshot the protected places for one synchronous directory listing. An ancestor is still refused as a grant. */
+export function pathChecker(houseRoot: string) {
 	const home = os.homedir();
-	const abs = path.resolve(expandHome(spelled));
 	const places = refused(houseRoot);
-	const at = (p: string) => {
-		if (within(home, p)) return "holds the whole home folder";
-		for (const [place, why] of places) {
-			if (within(p, place)) return `is in ${why}`;
-			if (within(place, p)) return `holds ${why}`;
-		}
-		if (within(p, home) && p.slice(home.length + 1).startsWith(".")) return "is in a hidden folder of the home folder";
-		return undefined;
+	type Result = { why?: string; real?: string; ancestor?: boolean };
+	const at = (p: string): Result | undefined => {
+		for (const [place, why] of places) if (within(p, place)) return { why: `is in ${why}` };
+		if (within(home, p)) return { why: "holds the whole home folder", ancestor: true };
+		const hidden = within(p, home) && p.slice(home.length + 1).startsWith(".");
+		for (const [place, why] of places) if (within(place, p)) return { why: `holds ${why}`, ancestor: !hidden };
+		if (hidden) return { why: "is in a hidden folder of the home folder" };
 	};
-	const spelledWhy = at(abs);
-	if (spelledWhy) return { why: spelledWhy };
-	let real: string;
-	try {
-		real = fs.realpathSync.native(abs);
-	} catch {
-		return { why: "does not exist" };
-	}
-	// The deny patterns are built from the real path: a glob character there would make them match something else.
-	if (GLOB.test(real)) return { why: "leads to a path with a glob character" };
-	const why = at(real);
-	return why ? { why } : { real };
+	return (spelled: string): Result => {
+		const abs = path.resolve(expandHome(spelled));
+		const problem = at(abs);
+		if (problem) return problem;
+		let real: string;
+		try {
+			real = fs.realpathSync.native(abs);
+		} catch {
+			return { why: "does not exist" };
+		}
+		// The deny patterns are built from the real path: a glob character there would make them match something else.
+		if (GLOB.test(real)) return { why: "leads to a path with a glob character" };
+		return at(real) ?? { real };
+	};
 }
 
 /** Inside every listed folder: files that tools obey or run later, outside this sandbox (srt's own list, and more). */

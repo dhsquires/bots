@@ -443,7 +443,7 @@ export async function listen(config: Config, token: string, opts: ListenOpts = {
 		}
 		if (method === "POST" && (m = /^\/api\/approvals\/([^/]+)$/.exec(route))) {
 			const body = (await readJson(req)) ?? {};
-			const out = await r.answerApproval(decodeURIComponent(m[1]), body);
+			const out = await r.answerApproval(decodeURIComponent(m[1]), body, fromOwnerDevice(config, req));
 			return json(res, out.status, out.body);
 		}
 

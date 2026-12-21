@@ -1,4 +1,5 @@
 // Why a run may not write what outlives it (memory, skills, schedules) itself: the one rule the tool hook and bots_remember share.
+import { holdsPluginWrite } from "../plugin-grants.ts";
 import type { RunState } from "../docs.ts";
 import type { HeldWhy } from "../notes.ts";
 import type { Persona } from "../persona.ts";
@@ -11,7 +12,7 @@ import type { ToolEnv } from "./common.ts";
  */
 export function saveBlock(env: Pick<ToolEnv, "gate" | "plugins">, run: RunState | undefined, persona: Persona): HeldWhy | undefined {
 	if (run?.browsed === true) return "browsed";
-	if (run?.tainted === true && persona.tools.some((t) => env.plugins?.catalog.get(t)?.effect === "write")) return "tainted";
+	if (run?.tainted === true && holdsPluginWrite(env.plugins?.catalog, persona)) return "tainted";
 	const upkept = run?.triggers.includes("upkeep") || run?.triggers.includes("reflect");
 	const held = run?.heldGated === true || env.gate.holdsGated(persona);
 	if (!upkept && run?.trusted !== true && held) return "untrusted";

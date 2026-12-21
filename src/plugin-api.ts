@@ -35,8 +35,11 @@ export type Effect = "read" | "write";
  * 15: Panel in the page SDK. 16: Plugin.headers, a header its messages carried before they were a plugin's, read as its plugin message.
  * 17: PluginTool.ask, a write tool whose call the core puts on an approval card where it would refuse it.
  * 18: protected paths, plugin-managed read opt-ins and HouseHooks.forget.
+ * 19: plugin-managed writes through the gate and the requesting persona on approved calls.
+ * 20: a plugin tab on each persona's Setup page and pathChecker for a directory listing.
+ * 21: mandatory owner review bound to a plugin resource version.
  */
-export const PLUGIN_API = 18;
+export const PLUGIN_API = 21;
 
 /** The run a call is in: its id, its deadline, the ids of the messages it holds, and its hop (how many hands the work passed through). */
 export type PluginRun = { readonly id: string; readonly deadline: number; readonly messages: readonly string[]; readonly hop: number };
@@ -110,11 +113,17 @@ export type PluginTool = {
 };
 
 /** How a write tool's call is put to the owner (PluginTool.ask). */
+export type PluginReview = { version: string; summary: string; confirm: string };
+
 export type PluginAsk = {
+	/** API 21. Always ask on an owner device, even in a trusted run. Return undefined to refuse.
+	 * The version, summary and button label must still match at approval. Only the plugin sees the version.
+	 * Managed groups offer these requests even at read level. execute must never perform the protected change. */
+	review?(args: Record<string, unknown>, persona: string): PluginReview | undefined;
 	/** One plain line the card shows above the arguments: what the call will do, in the owner's terms (where it goes, what it sends). Read when the card is made; a throw shows that it could not be said. */
 	show(args: Record<string, unknown>): string | Promise<string>;
 	/** Makes the approved call, once. A throw, or isError, is a failed call; the owner hears of a failure, the persona of every outcome. */
-	run(args: Record<string, unknown>, signal: AbortSignal): Promise<{ readonly text: string; readonly isError?: boolean }>;
+	run(args: Record<string, unknown>, signal: AbortSignal, persona?: string, version?: string): Promise<{ readonly text: string; readonly isError?: boolean }>;
 };
 
 /**
@@ -332,10 +341,10 @@ export type PluginPage = {
 	/**
 	 * Where it shows: "sidebar" (the default); "apps", a section of Settings' Apps tab under its table, for a plugin that adds apps; "home", a
 	 * section of Home after what needs you; "chat", a section of each persona's chat above the thread, with `ctx.persona` (API 3); "settings", a
-	 * Settings tab of its own before System, for a plugin's own settings (API 6). A section is drawn under the page's label only when its view
-	 * returns something, and has no address, alias or icon of its own; a Settings tab has no alias or icon either.
+	 * Settings tab of its own before System, for a plugin's own settings (API 6). "setup" gives each persona a Setup tab with its id (API 20). A section is drawn under the page's label only when its view
+	 * returns something, and has no address, alias or icon of its own; a Settings or Setup tab has no alias or icon either.
 	 */
-	readonly place?: "sidebar" | "apps" | "home" | "chat" | "settings";
+	readonly place?: "sidebar" | "apps" | "home" | "chat" | "settings" | "setup";
 	/** A short address of its own, `#/<alias>[/...]`, that opens the page with the rest of the path: for a page that was the core's (the Board's #/board). Never one of the page's own views. */
 	readonly alias?: string;
 	/** The sidebar's icon for it: one of the page's own icon names (board, page, ...; web/shell/icons.ts). Default page. */
@@ -421,9 +430,10 @@ export type PluginOptIn = {
 	readonly guide: string;
 	/** Names of this plugin's tools (from tools()) that naming it gives. */
 	readonly tools: readonly string[];
-	/** API 18. The owner opts in through the plugin instead of persona.md. Read tools only. Includes Admin, never workers.
-	 * Return true only for a current grant. Recheck authorization in the tool itself. */
-	granted?(env: PluginEnv, persona: string): boolean;
+	/** API 18. The owner opts in through the plugin instead of persona.md. Includes Admin, never workers.
+	 * True offers reads and, since API 21, tools requiring ask.review. API 19: "write" also offers other writes
+	 * (each needs ask). Recheck each resource in execute and ask.run. */
+	granted?(env: PluginEnv, persona: string): boolean | "write";
 	/** One static sentence the Setup switch adds before it is turned on. */
 	readonly warning?: string;
 };

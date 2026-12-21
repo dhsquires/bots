@@ -62,8 +62,9 @@ test("pages are checked against the ui folder: the module and styles are plain n
 		[page('{ id: "a", label: "A", module: "a.js" }', {}, '".."'), /must be inside the plugin's own folder/],
 		[page('{ id: "a", label: "A", module: "a.js" }', {}, '"/tmp"'), /ui must be a folder inside the plugin's/],
 		[page('{ id: "a", label: "A", module: "a.js" }', {}, '"gone"'), /ui folder gone is not there/],
-		[page('{ id: "a", label: "A", module: "a.js", place: "footer" }'), /place is "sidebar", "apps", "home", "chat" or "settings"/],
+		[page('{ id: "a", label: "A", module: "a.js", place: "footer" }'), /place is "sidebar", "apps", "home", "chat", "settings" or "setup"/],
 		[page('{ id: "a", label: "A", module: "a.js", place: "home", alias: "a" }'), /a section on Home or in the chat has no alias or icon/],
+		[page('{ id: "a", label: "A", module: "a.js", place: "setup", alias: "a" }'), /a Setup tab has no alias or icon/],
 		[page('{ id: "a", label: "A", module: "a.js", place: "settings", icon: "plug" }'), /a Settings tab has no alias or icon/],
 	];
 	const loads = await loadPlugins(cases.map(([d]) => d), house.root);

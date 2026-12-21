@@ -835,7 +835,7 @@ test("local files list remotely after sign-in, while changes need an owner devic
 	const { rt, web, call, port } = await setup(undefined, {}, `plugins: [${JSON.stringify(plugin)}]\n`);
 	const route = "/api/plugins/local-files/grants";
 	const post = (body: object) => call(route, { method: "POST", body: JSON.stringify(body) });
-	const remote = (body?: object) => fetch(`http://127.0.0.1:${port}${route}`, {
+	const remote = (body?: object, url = route) => fetch(`http://127.0.0.1:${port}${url}`, {
 		headers: { authorization: "Bearer " + TOKEN, "x-forwarded-for": "100.64.0.2", "content-type": "application/json" },
 		...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
 	});
@@ -844,6 +844,16 @@ test("local files list remotely after sign-in, while changes need an owner devic
 		const file = path.join(dir, "one.txt");
 		fs.writeFileSync(file, "not in the response");
 		const grant = { action: "grant", path: file };
+		const browse = "/api/plugins/local-files/browse?path=" + encodeURIComponent(fs.realpathSync.native(dir));
+		assert.equal((await call(browse, { token: null })).status, 401);
+		assert.equal((await remote(undefined, browse)).status, 403);
+		const listing = await (await call(browse)).json() as { items: { path: string; rule: unknown }[] };
+		assert.equal(listing.items[0].path, fs.realpathSync.native(file));
+		assert.equal(listing.items[0].rule, null);
+		assert.ok(!JSON.stringify(listing).includes("not in the response"));
+		const toggle = { action: "set", persona: null, path: listing.items[0].path, kind: "file", mode: "read", previous: null };
+		assert.equal((await post(toggle)).status, 400);
+		assert.equal((await remote({ ...toggle, confirmAll: true })).status, 403);
 		assert.equal((await call(route, { token: null })).status, 401);
 		assert.equal((await post(grant)).status, 400);
 		assert.equal((await post({ ...grant, persona: "missing" })).status, 404);
@@ -858,7 +868,7 @@ test("local files list remotely after sign-in, while changes need an owner devic
 		const { local, grants } = await response.json() as { local: boolean; grants: { id: string; persona: string | null }[] };
 		assert.equal(local, false);
 		assert.deepEqual(grants.map((g) => g.persona), ["plain", null]);
-		assert.deepEqual(Object.keys(grants[0]).sort(), ["id", "path", "persona"]);
+		assert.deepEqual(Object.keys(grants[0]).sort(), ["id", "kind", "mode", "path", "persona"]);
 		const revoke = { action: "revoke", id: grants[0].id };
 		assert.equal((await remote(revoke)).status, 403);
 		assert.equal((await post(revoke)).status, 200);
@@ -867,6 +877,31 @@ test("local files list remotely after sign-in, while changes need an owner devic
 		assert.deepEqual(after.history.map((g) => g.action), ["revoke", "grant", "grant"]);
 		assert.ok(after.history.every((g) => Number.isFinite(Date.parse(g.at))));
 		assert.ok(!JSON.stringify(after).includes("not in the response"));
+		const folder = { ...all, path: dir, kind: "folder", mode: "readwrite" };
+		assert.equal((await post({ ...folder, mode: "invalid" })).status, 400);
+		assert.equal((await post(folder)).status, 200);
+		const update = { action: "mode", id: grants[1].id, mode: "readwrite" };
+		assert.equal((await remote({ ...update, confirmAll: true })).status, 403);
+		assert.equal((await post(update)).status, 400);
+		const changed = await (await post({ ...update, confirmAll: true })).json() as { grants: { kind: string; mode: string }[] };
+		assert.deepEqual(changed.grants.map((g) => [g.kind, g.mode]), [["file", "readwrite"], ["folder", "readwrite"]]);
+		const before = await (await call(browse)).json() as { items: { rule: { id: string } }[] };
+		const disable = { ...toggle, previous: before.items[0].rule.id, mode: "off", confirmAll: true };
+		const disabled = await (await post(disable)).json() as { grants: { mode: string; id: string }[] };
+		const reset = { action: "revoke", id: disabled.grants.find((x) => x.mode === "off")!.id };
+		assert.equal((await post(reset)).status, 400);
+		assert.equal((await post({ ...reset, confirmAll: true })).status, 200);
+		const disk = { ...toggle, path: "/", kind: "disk", mode: "names", confirmAll: true };
+		assert.equal((await post(disk)).status, 400);
+		assert.equal((await remote({ ...disk, confirmDisk: true })).status, 403);
+		assert.equal((await post({ ...disk, action: "grant", confirmDisk: true })).status, 400);
+		assert.equal((await post({ ...disk, confirmDisk: true, confirmAll: false })).status, 400);
+		const grantedDisk = await post({ ...disk, confirmDisk: true });
+		assert.equal(grantedDisk.status, 200);
+		const state = await grantedDisk.json() as { grants: { kind: string; id: string }[] };
+		const previous = state.grants.find(g => g.kind === "disk")!.id;
+		assert.equal((await post({ ...disk, previous, mode: "readwrite", kind: "folder" })).status, 400);
+		assert.equal((await post({ ...update, id: previous, confirmAll: true })).status, 400);
 	} finally {
 		await web.close();
 		await rt.close();

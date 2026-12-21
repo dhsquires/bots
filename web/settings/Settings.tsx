@@ -7,12 +7,9 @@
 // The page's own state (the open form, a plugin being added, an apply on its way, an update, a check) lives in SettingsMain, which stays
 // mounted while Settings is open, and reaches its sections through a context.
 import { createContext, useContext, useEffect, useReducer, useRef, type ReactNode } from "react";
-import { api, appsTabHref, appsTabOf, appsTabs, appsTabSection, clock, hue, kTokens, loadSettings, OWN_VIEW_TABS, route, S, settingsTabs, usdWords, useWords, who, type Route } from "../lib/index.ts";
+import { api, appsTabHref, appsTabOf, appsTabs, clock, hue, kTokens, loadSettings, OWN_VIEW_TABS, route, S, settingsTabs, usdWords, useWords, who, type Route } from "../lib/index.ts";
 import { AppsSection, PluginAppsSection } from "../apps/Apps.tsx";
-import { DomHost } from "../shell/DomHost.tsx";
-import { PluginViewBody } from "../plugins/View.tsx";
-import { SdkPage } from "../plugins/sdk.tsx";
-import { pageInfo, sdkModuleFor } from "../plugins/host.ts";
+import { PluginTab } from "../plugins/Tab.tsx";
 import { Disclose } from "../ui/Disclose.tsx";
 import { Pill } from "../ui/Pill.tsx";
 import { render } from "../ui/rerender.ts";
@@ -464,7 +461,7 @@ function OwnTab({ tab }: { tab: string }) {
 	if (tab.startsWith("plugin:")) {
 		const p = appsTabOf(route());
 		if (!p) return <p className="setup-note">No tab here: the plugin that has it is not loaded, or it is off.</p>;
-		return <CardOf label={p.label}>{p.place === "settings" ? (p.query ? <PluginViewBody p={p} empty={<p className="muted">Nothing here right now.</p>} /> : sdkModuleFor(p) ? <SdkPage mod={sdkModuleFor(p) as never} info={pageInfo(p)} /> : <DomHost nodes={[appsTabSection(p)]} />) : <PluginAppsSection p={p} />}</CardOf>;
+		return <CardOf label={p.label}>{p.place === "settings" ? <PluginTab p={p} /> : <PluginAppsSection p={p} />}</CardOf>;
 	}
 	if (tab === "about") return <CardOf label="About you"><AboutSection /></CardOf>;
 	return <ReviewCards />;

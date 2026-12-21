@@ -40,7 +40,7 @@ export type Declared = {
 	available(): string | undefined;
 	/** An opt-in: the tools naming it gives (PluginOptIn). */
 	gives?: readonly string[];
-	granted?(persona: string): boolean;
+	granted?(persona: string): boolean | "write";
 	/** A tool an opt-in gives: that opt-in's name. It cannot be named in bots.tools alone. */
 	member?: string;
 	/** A write tool whose refused call becomes an approval card (PluginTool.ask); for an opt-in, every write tool it gives asks. */
@@ -449,8 +449,9 @@ function pagesProblem(p: Record<string, unknown>, real: string): string | undefi
 		if (Object.keys(rest).length) return `a page takes id, label, query or module, styles, place, alias and icon, not ${Object.keys(rest).join(", ")}`;
 		if (icon !== undefined && (typeof icon !== "string" || !PAGE_ID.test(icon))) return `page ${String(id)}: icon must be the name of one of the page's icons`;
 		if (alias !== undefined && (typeof alias !== "string" || !PAGE_ID.test(alias) || CORE_VIEWS.has(alias))) return `page ${String(id)}: alias must be a-z, 0-9 and -, and not one of the page's own views`;
-		if (place !== undefined && place !== "sidebar" && place !== "apps" && place !== "home" && place !== "chat" && place !== "settings") return `page ${String(id)}: place is "sidebar", "apps", "home", "chat" or "settings"`;
+		if (place !== undefined && place !== "sidebar" && place !== "apps" && place !== "home" && place !== "chat" && place !== "settings" && place !== "setup") return `page ${String(id)}: place is "sidebar", "apps", "home", "chat", "settings" or "setup"`;
 		if ((place === "home" || place === "chat") && (alias !== undefined || icon !== undefined)) return `page ${String(id)}: a section on Home or in the chat has no alias or icon`;
+		if (place === "setup" && (alias !== undefined || icon !== undefined)) return `page ${String(id)}: a Setup tab has no alias or icon`;
 		if (place === "settings" && (alias !== undefined || icon !== undefined)) return `page ${String(id)}: a Settings tab has no alias or icon`;
 		if (place === "apps" && p.apps !== true) return `page ${String(id)}: only a plugin that adds apps (apps: true) has a page in Apps`;
 		if (typeof id !== "string" || !PAGE_ID.test(id) || ids.has(id)) return "a page's id must be a-z, 0-9 and -, at most 32, and not repeat";
@@ -508,6 +509,7 @@ function shapeProblem(t: unknown): string | undefined {
 	if (e.ask !== undefined) {
 		const a = e.ask as Record<string, unknown> | null;
 		if (!a || typeof a !== "object" || typeof a.show !== "function" || typeof a.run !== "function") return `${name}: ask must be { show(args), run(args, signal) }`;
+		if (a.review !== undefined && typeof a.review !== "function") return `${name}: ask.review must be a function`;
 		if ((e.effect ?? "write") !== "write") return `${name}: ask is for a tool whose effect is write: a read never needs a card`;
 	}
 	if (e.workers === true && (e.effect ?? "write") === "write") return `${name}: a tool that acts outside the house (effect write, or none declared) cannot be given to workers`;
@@ -627,13 +629,15 @@ export function installPlugins(loads: readonly PluginLoad[], env: PluginEnv, res
 			for (const m of members) m.declared.member = o.name;
 			const declared = optInDeclared(plugin.name, o, members.map((m) => m.declared));
 			if (o.granted) {
-				if (declared.effect !== "read") {
-					groupProblem = `opt-in ${o.name}: a managed opt-in can only grant reads`;
+				if (declared.effect === "write" && !declared.asks) {
+					groupProblem = `opt-in ${o.name}: a managed write needs ask`;
 					break;
 				}
 				declared.granted = (id) => {
-					try { return o.granted!(env, id) === true; }
-					catch { return false; }
+					try {
+						const access = o.granted!(env, id);
+						return access === "write" ? access : access === true;
+					} catch { return false; }
 				};
 			}
 			groups.push({ name: o.name, declared });
@@ -673,7 +677,16 @@ export function installPlugins(loads: readonly PluginLoad[], env: PluginEnv, res
 
 /** A plugin's ask as the core calls it: show answers a line even when the plugin's throws, run answers a failed call for a throw. */
 function safeAsk(a: PluginAsk): PluginAsk {
+	const review: PluginAsk["review"] = a.review && ((args, persona) => {
+		try {
+			const r = a.review!(args, persona);
+			if (r && oneLine(r.version, 512) && oneLine(r.summary, 8192) && oneLine(r.confirm, 48))
+				return { version: r.version, summary: r.summary, confirm: r.confirm };
+		} catch { /* a review that cannot be prepared must never fall through to execute */ }
+		return undefined;
+	});
 	return {
+		...(review ? { review } : {}),
 		show: async (args) => {
 			try {
 				const line: unknown = await a.show.call(a, args);
@@ -682,9 +695,9 @@ function safeAsk(a: PluginAsk): PluginAsk {
 				return `What this call does could not be said: ${firstLine(err)}`;
 			}
 		},
-		run: async (args, signal) => {
+		run: async (args, signal, persona, version) => {
 			try {
-				const r: unknown = await a.run.call(a, args, signal);
+				const r: unknown = await a.run.call(a, args, signal, persona, version);
 				const o = r && typeof r === "object" ? (r as { text?: unknown; isError?: unknown }) : {};
 				return { text: typeof o.text === "string" ? o.text : "The call answered nothing.", isError: o.isError === true };
 			} catch (err) {

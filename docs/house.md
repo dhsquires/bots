@@ -10,7 +10,11 @@ work/ is the one folder a persona's sandboxed shell and the unsandboxed runtime 
 
 ## Local files
 
-The [Local files plugin](settings-page.md#local-files) manages the `local_files` opt-in through Settings. Use `local_list()` to see your keys and `local_read(path, from?)` to read text in chunks of 256 KiB from a byte offset. Use the exact key, never a host path. Names and text are outside data. Both tools taint the run. The file tools for `work/` stay separate.
+The [Local files plugin](settings-page.md#local-files) manages the `local_files` opt-in through Settings and each bot’s Setup. Off exceptions hide names and block access through parent keys. Names-only and read-only exceptions also apply through broader keys. Use a writable exception’s own key to write. Use `local_list(path?)` with no path to see grants, or with a folder key to list up to 500 visible children. Append child names to that key. A Computer/ key starts at the filesystem root. You can ask for a specific file or folder inside it. Only the owner can enable full disk access. Use `local_read(path, from?)` to read text in chunks of 256 KiB from a byte offset. Listing and reading both taint the run.
+
+For [names only], use `local_request_access(path, mode, reason)` before reading. Choose `read` or `readwrite` and give a short reason. Request the smallest useful scope with the /local/ key, including the final slash for a folder. Every request waits for an owner device, even in a fresh session. Approval saves a personal rule until revoked. List again to get the new key.
+
+Use `local_write(path, content, before?)` only on a key marked [read/write]. Leave the marker out of the path. The tool writes up to 256 KiB of text. It can create files and missing folders under a granted folder. For an edit, pass the complete previous text as `before` to refuse a mismatch. A fresh run started by the owner alone can write immediately until it reads outside text. Otherwise the call waits for a one-time approval, including after `local_list` or `local_read`. The file tools for `work/` stay separate.
 
 ## Edits outside a proposal
 

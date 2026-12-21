@@ -31,7 +31,7 @@ export interface CardKind<C extends { id: string } = any> {
 	/** The owner's notice when a card is added, and its id; a kind without one adds its cards quietly. */
 	notice?(c: C): { text: string; id: string };
 	/** The owner's answer, with the body the page sent (the hash it showed, a reason). */
-	answer(id: string, decision: Decision, body: Record<string, unknown>): Answer | Promise<Answer>;
+	answer(id: string, decision: Decision, body: Record<string, unknown>, local?: boolean): Answer | Promise<Answer>;
 }
 
 /** One listed card: its kind, the card, and the persona and run it is listed under. */

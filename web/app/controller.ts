@@ -129,7 +129,7 @@ export function redraw(stick?: unknown, msg?: string | null) {
 async function loadPlugins(r: Route) {
 	try {
 		if (r.view === "plugin") await pluginHost().loadPage(r);
-		if (r.view === "apps") await pluginHost().loadAppsTab(r);
+		if (r.view === "apps" || (r.view === "setup" && r.plugin)) await pluginHost().loadAppsTab(r);
 		if (r.view === "home") await pluginHost().loadSections("home");
 		if (r.view === "persona") await pluginHost().loadSections("chat", r.id!);
 	} catch { /* the page says so */ }
