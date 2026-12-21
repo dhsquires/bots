@@ -3749,14 +3749,9 @@ export class Runtime {
 		this.queue.forget(t);
 		forgetNoticed(this.house.runsDir(), t);
 		this.houses.forget(t);
-		this.forgetPersona(t);
+		forgetPersona({ house: this.house, now: this.now, log: this.log, emit: (type, persona, run, data) => this.bus.emitBots(type, persona, run, data), mcpCards: this.mcpCards }, t);
 		await this.archiveIndex(t);
 		return path.relative(this.house.root, dest);
-	}
-
-	/** A deleted persona's state in runs/ that one made again under its id must not inherit (src/persona-forget.ts). */
-	private forgetPersona(t: string): void {
-		forgetPersona({ house: this.house, now: this.now, log: this.log, emit: (type, persona, run, data) => this.bus.emitBots(type, persona, run, data), mcpCards: this.mcpCards }, t);
 	}
 
 	/** Why the owner cannot delete this persona from its setup page, or undefined when he can. The same checks as a delete proposal. */
