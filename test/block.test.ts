@@ -109,7 +109,10 @@ test("the signatures the tool lists name every component, optional arguments mar
 	assert.match(s, /^Card\(title, children\)$/m);
 	assert.match(s, /^Stat\(label, value, change\?, tone\?\)$/m);
 	assert.match(s, /^Item\(title, meta\?\)$/m);
-	assert.equal(s.split("\n").length, 12);
+	assert.match(s, /^Choice\(question, options\)$/m);
+	assert.match(s, /^Form\(title, fields, submit\)$/m);
+	assert.match(s, /^Field\(label, type, required\?, options\?\)$/m);
+	assert.equal(s.split("\n").length, 15);
 });
 
 test("an argument given by name goes in its place, as a model often writes one; a wrong name or one given twice is refused", () => {

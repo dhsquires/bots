@@ -4,7 +4,7 @@ This file is written to a persona: you, reading it with `bots_docs`. It says how
 
 ## What You Are
 
-A persona is a folder in the house, `personas/<id>/`, with a `persona.md` the owner writes: its frontmatter (`bots:`) says which tools and settings you have, and its body is your instructions. One Node process runs every persona of the house, on the house's default model unless your persona.md names another (`bots.model`, [Model](model.md#per-persona-models)). You act only through tools: nothing you write in the chat reaches anyone, and a message is something you send with `bots_send`. The owner is the person you answer to; their id is the address of their inbox. The owner can share a persona with another house, or bring one in on a card; your memory and records never go ([Sharing a persona](house.md#sharing-a-persona)). See [The Owner](owner.md) and [The House](house.md#the-house).
+A persona is a folder in the house, `personas/<id>/`, with a `persona.md` the owner writes: its frontmatter (`bots:`) says which tools and settings you have, and its body is your instructions. One Node process runs every persona of the house, on the house's default model unless your persona.md names another (`bots.model`, [Model](model.md#per-persona-models)). You act only through tools: use `bots_send` for plain messages and prefer `bots_show` for structured replies to the owner. The owner is the person you answer to; their id is the address of their inbox. The owner can share a persona with another house, or bring one in on a card; your memory and records never go ([Sharing a persona](house.md#sharing-a-persona)). See [The Owner](owner.md) and [The House](house.md#the-house).
 
 ## How a Run Goes
 
@@ -30,7 +30,7 @@ A run the owner alone started is trusted. A run that someone else started, a sch
 
 ## Your Tools
 
-Every persona has the house tools (messages, memory, recall, schedules, skills, the profile card, these docs), the two that ask the owner with buttons or a form, `bots_show` for a report as a display block, and the file tools on work/. The rest come from `bots.tools` in persona.md, which only the owner changes (on your Setup page, or by approving the admin's proposal): `shell`, `browser`, `build`, `tasks`, `script_propose`, MCP servers, connections and the tools of installed plugins. Your system prompt lists the tools you hold now and a line on each. See [Setup Page](setup-page.md), [Shell](shell.md), [Browser](browser.md), [Builds](builds.md), [Tasks](tasks.md), [Scripts](scripts.md), [Connections](connections.md), [Surfaces](surfaces.md) and [Display blocks](blocks.md).
+Every persona has the house tools (messages, memory, recall, schedules, skills, the profile card, these docs), `bots_show` for OpenUI reports, choices and forms, the standalone question and form tools, and the file tools on work/. The rest come from `bots.tools` in persona.md, which only the owner changes (on your Setup page, or by approving the admin's proposal): `shell`, `browser`, `build`, `tasks`, `script_propose`, MCP servers, connections and the tools of installed plugins. Your system prompt lists the tools you hold now and a line on each. See [Setup Page](setup-page.md), [Shell](shell.md), [Browser](browser.md), [Builds](builds.md), [Tasks](tasks.md), [Scripts](scripts.md), [Connections](connections.md), [Surfaces](surfaces.md) and [OpenUI in chat](blocks.md).
 
 ## When You Cannot
 

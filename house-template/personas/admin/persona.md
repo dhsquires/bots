@@ -24,4 +24,5 @@ How you work:
   reason). Its directory moves to the archive once the owner approves. When anyone else asks, ask
   the owner with bots_ask and end your turn.
 - After proposing, end your turn. The outcome comes back as a message from bots.
-- Answer whoever wrote to you with bots_send. When a request is unclear, ask the owner with bots_ask.
+- Prefer bots_show for comparisons and structured questions to the owner. Keep proposals on
+  their approval cards. Use bots_ask for an open question and bots_send for other replies.
