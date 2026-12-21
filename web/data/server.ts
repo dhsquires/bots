@@ -77,7 +77,7 @@ export async function loadConnections() {
 
 /** What an event's word names: the queries it makes stale. */
 const STALE: Record<string, QueryKey[]> = {
-	status: [QK.status], model: [QK.model], personas: [QK.personas], messages: [QK.messages], approvals: [QK.approvals], grants: [QK.grants], surfaces: [QK.surfaces], feed: [QK.feed],
+	menuOrder: [QK.menuOrder], status: [QK.status], model: [QK.model], personas: [QK.personas], messages: [QK.messages], approvals: [QK.approvals], grants: [QK.grants], surfaces: [QK.surfaces], feed: [QK.feed],
 	runs: [["runs"]], tx: [["tx"], ["ptx"]], decisions: [["decisions"]], sessions: [["sessions"]], feedback: [["feedback"]], outcomes: [["outcomes"], QK.review], skills: [["skills"], ["setup"]],
 	settings: [QK.settings], connections: [QK.connections],
 };

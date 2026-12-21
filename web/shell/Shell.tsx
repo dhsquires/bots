@@ -2,7 +2,7 @@
 // the rest: each frame (store.ts) names the page, and a plugin's page is its module's DOM, placed with <Legacy>.
 import { useEffect, useRef, useState, type AnchorHTMLAttributes } from "react";
 import { ask, faceOf, forget, houseMood, inSettings, modelWords, needsApproval, ownerOf, pageHref, pageOf, plural, pluginWide, sidebarPages, stateOf, unreadMessages, unreadNotices, who, type Route } from "../lib/index.ts";
-import { Reorder, useBotMenu, useMenu } from "./MenuOrder.tsx";
+import { MenuOrderError, Reorder, useBotMenu, useMenu } from "./MenuOrder.tsx";
 import { Avatar, Unread } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { DomHost } from "./DomHost.tsx";
@@ -36,6 +36,7 @@ export function Shell() {
 			{drawer ? <button className="scrim" aria-label="Close the menu" onClick={() => setMenu(false)} /> : null}
 			<div className="col">
 				<Top r={r} pane={pane} menuOpen={menuOpen} setMenu={setMenu} />
+				<MenuOrderError />
 				{page ? (
 					<>
 						{page.bar}

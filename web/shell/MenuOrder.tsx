@@ -1,37 +1,51 @@
-// The two navigation orders belong to this browser. The pane and the phone's Bots page share one, the rail has its own.
+// The house shares both orders across devices. The pane and the phone's Bots page share one, the rail has its own.
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import type { House } from "../data/queries.ts";
+import { useMenuOrder, type House } from "../data/queries.ts";
+import { writeMenuOrder, type Menu, type MenuOrder } from "../data/menu-order.ts";
+import { QK, queryClient, soon } from "../data/server.ts";
 import { signal } from "../state/ui.ts";
 import { Avatar } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 
-type Menu = "bots" | "places";
 type Item = { id: string; name: string; ic?: string };
 const changed = signal();
-const orders = new Map<Menu, string[]>();
-export function resetForTest() { orders.clear(); }
+const pending = new Map<Menu, string[]>();
+const failed = new Set<Menu>();
+export function resetForTest() { pending.clear(); failed.clear(); }
 
-function read(menu: Menu): string[] {
-	try {
-		const ids = JSON.parse(localStorage.getItem("bots.order." + menu) || "[]");
-		if (Array.isArray(ids) && ids.every((id) => typeof id === "string")) return ids;
-	} catch { /* missing storage or a damaged preference */ }
-	return [];
+// Show each move immediately. While one save is in flight, keep only the latest position for that menu.
+async function save(menu: Menu, ids: string[]) {
+	const busy = pending.has(menu);
+	pending.set(menu, ids);
+	failed.delete(menu);
+	changed.bump();
+	if (busy) return;
+	while (pending.has(menu)) {
+		const next = pending.get(menu)!;
+		try {
+			await writeMenuOrder(menu, next);
+			queryClient.setQueryData<MenuOrder>(QK.menuOrder, (old) => ({ ...old, [menu]: next }));
+		} catch {
+			if (pending.get(menu) === next) failed.add(menu);
+		}
+		if (pending.get(menu) === next) pending.delete(menu);
+	}
+	changed.bump();
+	// Reconcile with another device even if its event arrived before our last response.
+	soon("menuOrder");
 }
 
-function save(menu: Menu, ids: string[]) {
-	orders.set(menu, ids);
-	try {
-		if (ids.length) localStorage.setItem("bots.order." + menu, JSON.stringify(ids));
-		else localStorage.removeItem("bots.order." + menu);
-	} catch { /* keep the order for this session */ }
-	changed.bump();
+export function MenuOrderError() {
+	changed.use();
+	const { error } = useMenuOrder();
+	if (!failed.size && !error) return null;
+	return <div className="health order-error" role="alert">{failed.size ? "Could not save the menu order. Try again." : "Could not load the shared menu order."}</div>;
 }
 
 export function useMenu<T extends Item>(menu: Menu, items: T[]) {
 	changed.use();
-	if (!orders.has(menu)) orders.set(menu, read(menu));
-	const saved = orders.get(menu)!;
+	const order = useMenuOrder();
+	const saved = pending.get(menu) ?? order.data[menu] ?? [];
 	// Only the live list supplies rows. New entries follow the saved ones in their usual order.
 	const rank = new Map(saved.map((id, i) => [id, i]));
 	const rows = saved.length ? [...items].sort((a, b) => (rank.get(a.id) ?? saved.length) - (rank.get(b.id) ?? saved.length)) : items;
@@ -69,7 +83,7 @@ export function useMenu<T extends Item>(menu: Menu, items: T[]) {
 			},
 		};
 	}
-	return { menu, rows, move, draggable, custom: saved.length > 0 };
+	return { menu, rows, move, draggable, error: failed.has(menu) ? "Could not save the order. Try again." : order.error ? "Could not load the shared order." : "", custom: saved.length > 0 };
 }
 
 export function useBotMenu(h: House) {
@@ -79,7 +93,7 @@ export function useBotMenu(h: House) {
 }
 
 /** The same moves without dragging, for touch and the keyboard. */
-export function Reorder({ menu, rows, move, custom, draggable }: ReturnType<typeof useMenu>) {
+export function Reorder({ menu, rows, move, custom, draggable, error }: ReturnType<typeof useMenu>) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [open, setOpen] = useState(false);
 	useEffect(() => { if (open) dialog.current?.showModal(); }, [open]);
@@ -93,7 +107,8 @@ export function Reorder({ menu, rows, move, custom, draggable }: ReturnType<type
 			</button>
 			{open && <dialog onClose={() => setOpen(false)} className="dlg menu-order" ref={dialog} aria-label={title} onKeyDown={(e) => { if (e.key === "Escape") e.stopPropagation(); }}>
 				<h2>{title}</h2>
-				<p className="muted">Drag a row or use the arrows. Changes stay in this browser.{menu === "places" && <span className="search-note"> Search stays at the top on phones.</span>}</p>
+				<p className="muted">Drag a row or use the arrows. Changes apply on all your devices.{menu === "places" && <span className="search-note"> Search stays at the top on phones.</span>}</p>
+				{error && <p role="alert" className="error-line">{error}</p>}
 				<ol>
 					{rows.map(({ id, name, ic }, i) => (
 						<li key={id} {...draggable(id)}>

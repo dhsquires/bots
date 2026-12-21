@@ -18,7 +18,7 @@ export const queryClient = new QueryClient({ defaultOptions: { queries: { staleT
 
 /** The query of each resource. A persona's own resources take its id, a day's runs the date, a transcript its run and day. */
 export const QK = {
-	status: ["status"], model: ["model"], personas: ["personas"], messages: ["messages"], approvals: ["approvals"], grants: ["grants"], surfaces: ["surfaces"], feed: ["feed"],
+	menuOrder: ["menuOrder"], status: ["status"], model: ["model"], personas: ["personas"], messages: ["messages"], approvals: ["approvals"], grants: ["grants"], surfaces: ["surfaces"], feed: ["feed"],
 	runs: (date: string) => ["runs", date], tx: (run: string, date: string) => ["tx", run, date], decisions: (run: string, date: string) => ["decisions", run, date], ptx: (persona: string) => ["ptx", persona],
 	sessions: (id: string) => ["sessions", id], feedback: (id: string) => ["feedback", id], outcomes: (id: string) => ["outcomes", id], setup: (id: string) => ["setup", id], skills: (id: string) => ["skills", id],
 	settings: ["settings"], connections: ["connections"], about: ["about"], review: ["review"], cast: ["cast"], search: (q: string) => ["search", q],
