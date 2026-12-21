@@ -5,7 +5,6 @@
 import { useQueries, useQuery, type QueryKey } from "@tanstack/react-query";
 import type { Button, PluginView } from "../../src/block.ts";
 import { QK, queryClient } from "./cache.ts";
-import { fetchMenuOrder, type MenuOrder } from "./menu-order.ts";
 import { api } from "../lib/net.ts";
 import { today } from "../lib/time.ts";
 import { ui } from "../state/ui.ts";
@@ -36,7 +35,6 @@ const enc = encodeURIComponent;
 
 /** How each resource is read from the server. A failure throws: the query keeps its last data and holds the error. */
 export const FETCH = {
-	menuOrder: fetchMenuOrder,
 	status: async (): Promise<Status> => { const d = await api("/api/status"); noteBuild(d.build); return d; },
 	model: (): Promise<Any> => api("/api/model"),
 	personas: async (): Promise<Personas> => {
@@ -86,7 +84,6 @@ function use<T>(key: QueryKey, fn: () => Promise<T>, empty: T, o: Opts = {}) {
 }
 
 // The house: what the shell and most pages read, loaded at the start and kept fresh by the event stream.
-export const useMenuOrder = () => use<MenuOrder>(QK.menuOrder, FETCH.menuOrder, {});
 export const useStatus = () => use<Status | null>(QK.status, FETCH.status, null).data;
 export const useModel = () => use<Any | null>(QK.model, FETCH.model, null).data;
 export const usePersonas = () => use<Personas>(QK.personas, FETCH.personas, PERSONAS0).data;

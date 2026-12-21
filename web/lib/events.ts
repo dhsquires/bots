@@ -1,5 +1,5 @@
 // The server's event stream, what each event makes stale, and forget(), which drops the token and stops the stream.
-import { S } from "../data/cache.ts";
+import { queryClient, S } from "../data/cache.ts";
 import { archivedBody, soon, STALE_WORDS } from "../data/server.ts";
 import { connection, live, liveChanged, setConnection } from "../state/ui.ts";
 import { clearSecretFields } from "./conn.ts";
@@ -29,7 +29,6 @@ const pluginOf = (type: string) => { const dot = type.indexOf("."); return dot >
 
 export function onEvent(ev: Any) {
 	if (ev.source !== "bots") return;
-	if (ev.type === "menu-order.changed") { soon("menuOrder"); return; }
 	if (pluginOf(ev.type)) { soon("personas"); toPlugins(ev); return; }
 	if (ev.type.startsWith("run.")) soon("status", "personas", "runs", "tx", "decisions", "approvals", ...onFeed());
 	// Only mail to the owner moves a badge; the conversation open in this tab already marked its own read.
@@ -89,7 +88,8 @@ export async function stream() {
 				for (const k of Object.keys(live)) delete live[k];
 				liveChanged();
 				soon(...STALE_WORDS);
-			} else soon("menuOrder", "status", "personas", "messages", "approvals", "runs", "outcomes", "sessions", "feedback", "skills", "connections", ...onFeed());
+				void queryClient.invalidateQueries({ queryKey: ["pquery"] });
+			} else soon("status", "personas", "messages", "approvals", "runs", "outcomes", "sessions", "feedback", "skills", "connections", ...onFeed());
 			for (;;) {
 				const { value, done } = await reader.read();
 				if (gen !== streamGen) return;

@@ -6,7 +6,7 @@ import {
 	passedHere, pluginSections, plural, replyTo, runLink, runOwner, runWho, S, scrollToMessage, sendTo, setPaused, soon, soonAt, unmute, spendNotes, stateOf, statusWord,
 	today, ulidDay, unreadFailures, unreadNotices, who, type Approval, type Message, type PersonaFull, type Spend, type SurfaceRow,
 } from "../lib/index.ts";
-import { Reorder, useBotMenu } from "../shell/MenuOrder.tsx";
+import { BotLinks } from "../shell/Navigation.tsx";
 import { Avatar } from "../shell/Avatar.tsx";
 import { Icon } from "../shell/Icon.tsx";
 import { DomHost } from "../shell/DomHost.tsx";
@@ -480,10 +480,9 @@ export function BotsBar() {
 	const h = useHouse();
 	useUi();
 	const n = h.personas.length;
-	const bots = useBotMenu(h);
 	return (
 		<div className="bar">
-			<div className="row"><div className="t"><h1>Bots</h1><div className="line">{n ? plural(n, "bot") + " in this house" : "None yet"}</div></div><Reorder {...bots} /></div>
+			<div className="row"><div className="t"><h1>Bots</h1><div className="line">{n ? plural(n, "bot") + " in this house" : "None yet"}</div></div><BotLinks house={h}>{(_, __, control) => control}</BotLinks></div>
 		</div>
 	);
 }
@@ -498,22 +497,20 @@ function AddBot() {
 export function BotsMain() {
 	const h = useHouse();
 	useUi();
-	const bots = useBotMenu(h);
-	const personas = bots.rows.filter((row) => row.persona);
-	const n = personas.length;
+	const n = h.personas.length;
 	return (
 		<main className="bots">
 			{/* At desktop width the pane lists the bots, so the page asks to pick one; a phone has no pane and shows the list (pages.css). */}
 			<div className="bots-pick">
-				{n ? <div className="faces" aria-hidden="true">{personas.slice(0, 5).map((p) => <Avatar key={p.id} id={p.id} size="lg" />)}</div> : null}
+				{n ? <div className="faces" aria-hidden="true">{h.personas.slice(0, 5).map((p) => <Avatar key={p.id} id={p.id} size="lg" />)}</div> : null}
 				<h2>{n ? "Pick a bot to talk to" : "No bots yet"}</h2>
 				<p>{n ? "Choose one from the list, or write to any of them at once." : "Ask admin to make the first one."}</p>
 				{n ? <a className="btn soft" href="#/"><Icon name="compose" size={16} />New message</a> : null}
 				<AddBot />
 			</div>
-			{bots.rows.length ? (
+			{n || Object.keys(h.errors).length ? (
 				<div className="list">
-					{bots.rows.map(({ id, name, persona: p }) => {
+					<BotLinks house={h}>{(rows) => rows.map(({ id, name, persona: p }) => {
 						if (!p) return (
 							<a key={id} className="item bot-row" href={chatHref(id)}><Avatar id={id} size="lg" state="failed" live /><div><div className="head"><span className="name">{id}</span><span className="accent">persona.md has an error</span></div></div></a>
 						);
@@ -529,7 +526,7 @@ export function BotsMain() {
 								{unread > 0 ? <span className="unread" aria-label={plural(unread, "unread message")}>{unread > 99 ? "99+" : String(unread)}</span> : null}
 							</a>
 						);
-					})}
+					})}</BotLinks>
 				</div>
 			) : (
 				<div className="empty">No bots yet.</div>

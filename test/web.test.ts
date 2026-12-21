@@ -58,9 +58,21 @@ async function setup(pre?: (house: House) => void, extra: Partial<RuntimeOptions
 	return { house, rt, web, call, port };
 }
 
+test("without a navigation plugin the house exposes no menu route or script", async () => {
+	const { rt, web, call } = await setup();
+	try {
+		assert.equal((await call("/api/plugins/menu-order/order")).status, 404);
+		assert.equal((await call("/ui/plugins/menu-order/menus.js")).status, 404);
+		assert.equal((await call("/api/menu-order")).status, 404);
+	} finally {
+		await rt.close();
+		await web.close();
+	}
+});
+
 test("menu order is shared, authenticated and saved per list, including a reset before another device imports", async () => {
-	const { house, rt, web, call } = await setup();
-	const route = "/api/menu-order";
+	const { house, rt, web, call } = await setup(undefined, {}, `plugins: [${JSON.stringify(path.resolve("plugins/menu-order"))}]\n`);
+	const route = "/api/plugins/menu-order/order";
 	const post = (body: unknown) => call(route, { method: "POST", body: JSON.stringify(body) });
 	let changes = 0;
 	const off = rt.bus.subscribe((ev) => { if (ev.type === "menu-order.changed") changes++; });

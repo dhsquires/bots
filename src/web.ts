@@ -16,7 +16,6 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { rotateToken, tokenPath, type Config } from "./config.ts";
-import { menuOrder, setMenuOrder, validOrder } from "./menu-order.ts";
 import { Devices } from "./devices.ts";
 import { deviceRoutes } from "./web-devices.ts";
 import { MAX_UPLOAD, storeUpload, TYPES, workFile } from "./attachments.ts";
@@ -220,17 +219,6 @@ export async function listen(config: Config, token: string, opts: ListenOpts = {
 		let m: RegExpExecArray | null;
 
 		if (method === "GET" && route === "/api/status") return json(res, 200, { ...status(r), build: pageBuild() });
-
-		if (method === "GET" && route === "/api/menu-order") return json(res, 200, menuOrder(r.house), { "cache-control": "no-store" });
-		if (method === "POST" && route === "/api/menu-order") {
-			const got = await jsonOf(req, { max: 64 * 1024, ms: 10_000, type: true, object: true });
-			if (!got.ok) return error(res, got.status, got.error);
-			const { menu, ids, initial = false } = got.value as Record<string, unknown>;
-			if ((menu !== "bots" && menu !== "places") || !validOrder(menu, ids) || typeof initial !== "boolean") return error(res, 400, "Invalid menu order.");
-			const { order, changed } = setMenuOrder(r.house, menu, ids, initial);
-			if (changed) r.bus.emitBots("menu-order.changed", null, null);
-			return json(res, 200, order);
-		}
 
 		// POST /api/signin/code {}: a code for `bots open`'s link, good once for SIGNIN_MS. Only the CLI on this computer has the token to ask.
 		if (method === "POST" && route === "/api/signin/code") {

@@ -2,7 +2,8 @@
 // the rest: each frame (store.ts) names the page, and a plugin's page is its module's DOM, placed with <Legacy>.
 import { useEffect, useRef, useState, type AnchorHTMLAttributes } from "react";
 import { ask, faceOf, forget, houseMood, inSettings, modelWords, needsApproval, ownerOf, pageHref, pageOf, plural, pluginWide, sidebarPages, stateOf, unreadMessages, unreadNotices, who, type Route } from "../lib/index.ts";
-import { MenuOrderError, Reorder, useBotMenu, usePlaceMenu } from "./MenuOrder.tsx";
+import { Navigation, BotLinks } from "./Navigation.tsx";
+import { Slot } from "../plugins/Slot.tsx";
 import { Avatar, Unread } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { DomHost } from "./DomHost.tsx";
@@ -36,7 +37,7 @@ export function Shell() {
 			{drawer ? <button className="scrim" aria-label="Close the menu" onClick={() => setMenu(false)} /> : null}
 			<div className="col">
 				<Top r={r} pane={pane} menuOpen={menuOpen} setMenu={setMenu} />
-				<MenuOrderError />
+				<Slot place="navigation" menu="banner" />
 				{page ? (
 					<>
 						{page.bar}
@@ -96,7 +97,7 @@ function Rail({ r }: { r: Route }) {
 	// The tab's title counts the cards that wait.
 	useEffect(() => { document.title = waiting ? "(" + waiting + ") Bots" : "Bots"; }, [waiting]);
 	const house = houseMood();
-	const places = usePlaceMenu([
+	const places = [
 		{ id: "home", href: "#/", name: "Home", ic: "home", on: r.view === "home", n: notices, says: notices ? "Home, " + plural(notices, "notice") : null },
 		{ id: "approvals", href: "#/approvals", name: "Approvals", ic: "approvals", on: r.view === "approvals", n: waiting, hot: true, says: waiting ? "Approvals, " + waiting + " waiting" : null },
 		{ id: "bots", href: "#/bots", name: "Bots", ic: "bots", on: r.view === "bots" || r.view === "persona" || r.view === "setup", n: bots, hot: true, says: bots ? "Bots, " + plural(bots, "unread message") : null },
@@ -107,14 +108,16 @@ function Rail({ r }: { r: Route }) {
 			on: r.view === "plugin" && r.plugin === p.plugin && r.page === p.id, n: p.badge || 0, hot: true, says: p.badge ? p.label + ", " + p.badge + " for you" : null,
 		})),
 		{ id: "settings", href: "#/settings", name: "Settings", ic: "settings", on: inSettings(r) },
-	]);
+	];
 	return (
 		<div className="rail">
 			<a href="#/" className="rail-mark" aria-label="Bots, home" title="Bots"><Swarm mood={house.mood} busy={house.busy} live label="" /></a>
 			<nav className="rail-nav" aria-label="Places">
 				<Pill />
-				{places.rows.map(({ id, ...place }) => <Place key={id} {...place} drag={places.draggable(id)} />)}
-				<Reorder {...places} />
+				<Navigation menu="places" items={places}>{(rows, attrs, control) => <>
+					{rows.map(({ id, ...place }) => <Place key={id} {...place} drag={attrs(id)} />)}
+					{control}
+				</>}</Navigation>
 			</nav>
 		</div>
 	);
@@ -167,18 +170,17 @@ function Side({ r, pane }: { r: Route; pane: Pane }) {
 
 function BotsPane({ r }: { r: Route }) {
 	const h = useHouse();
-	const bots = useBotMenu(h);
 	return (
-		<>
+		<BotLinks house={h}>{(rows, attrs, control) => <>
 			<div className="brand">
 				<a className="pane-h" href="#/bots">Bots</a>
-				<Reorder {...bots} />
+				{control}
 				<a href="#/" className="iconbtn" title="New message" aria-label="New message"><Icon name="compose" size={18} /></a>
 			</div>
 			<div className="who" role="list" aria-label="Bots">
 				<Pill />
-				{bots.rows.map(({ id, name, persona: p }) => {
-					const link = { href: "#/p/" + encodeURIComponent(id), ...bots.draggable(id) };
+				{rows.map(({ id, name, persona: p }) => {
+					const link = { href: "#/p/" + encodeURIComponent(id), ...attrs(id) };
 					if (!p) return (
 						<a key={id} {...link} className={r.id === id ? "on" : ""}>
 							<Avatar id={id} state="failed" live />
@@ -199,7 +201,7 @@ function BotsPane({ r }: { r: Route }) {
 					);
 				})}
 			</div>
-		</>
+		</>}</BotLinks>
 	);
 }
 
