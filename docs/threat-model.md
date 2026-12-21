@@ -4,6 +4,12 @@ Every control below assumes that a persona's model can be steered by any text it
 
 bots runs as you, on your computer, for one owner. It is not a multi-user or hosted service.
 
+## Local files
+
+The [plugin](settings-page.md#local-files) accepts changes only from an authenticated owner device. A grant to all bots needs confirmation. The tools authorize the calling bot on every call, exclude workers and mark the run tainted before listing names or reading contents. The plugin checks the protected places at grant time and on each read, walks the canonical path from the root without following links and checks the opened regular file's identity and link count. A personal grant also checks the bot folder's identity.
+
+Share only text that may enter that bot's conversations and model requests. Revocation stops future reads. See [limits](known-issues.md#trust-and-taint).
+
 ## Trust per run and taint
 
 **What it is.** "A write runs freely only in a run the owner alone started of a `session: fresh` persona, and only until something has come back through a connection in that run" ([Connections](connections.md)).
