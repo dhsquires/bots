@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { loadConfig } from "../src/config.ts";
-import { declarationWords, installPlugins, loadPlugins, pluginEnv, startRefusal, unloadedRefusal, type Reserved } from "../src/plugin.ts";
+import { declarationWords, installPlugins, loadPlugins, pluginEnv, pluginNotices, startRefusal, unloadedRefusal, type Reserved } from "../src/plugin.ts";
 import { clearPluginPaths, setPluginPaths, shellBox, shellPathProblem } from "../src/shell-box.ts";
 import { reservedNames } from "../src/tools/index.ts";
 import { makeHouse, persona } from "./helpers.ts";
@@ -329,4 +329,25 @@ test("unloadedRefusal lists each plugin that did not load, and is silent when al
 	const ok = { spec: "~/a", state: "loaded" as const, tools: [], skipped: [] };
 	assert.equal(unloadedRefusal([ok]), undefined);
 	assert.match(unloadedRefusal([ok, { ...ok, spec: "~/b", state: "failed", error: "boom" }])!, /^the plugin named in bots\.yaml did not load: ~\/b: boom$/);
+});
+
+test("a listed plugin that was one of bots' own and that this version no longer carries is not loaded and does not stop the start; any other missing folder still does", async () => {
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pibots-gone-"));
+	const own = path.join(scratch, "versions", "v2", "plugins");
+	fs.mkdirSync(own, { recursive: true });
+	// As an installed copy writes it: through the `current` link, which an update moved to a version without the folder.
+	fs.symlinkSync(path.join(scratch, "versions", "v2"), path.join(scratch, "current"));
+	const house = makeHouse({ news: persona("N.", "  tools: [oc]\n") }, "", { legacy: false });
+	const dropped = path.join(scratch, "current", "plugins", "local-tools");
+	const elsewhere = path.join(scratch, "elsewhere", "mine");
+	const loads = await loadPlugins([dropped, elsewhere], house.root, { repoPlugins: own });
+	assert.deepEqual(loads.map((l) => [l.state, l.gone ?? false, l.error]), [["failed", true, "bots no longer comes with this plugin, so it is not loaded and its tools are off. Remove it in Settings, Plugins."], ["failed", false, `not found: ${elsewhere}`]]);
+	const env = pluginEnv(house, () => {}, Date.now);
+	const both = installPlugins(loads, env, reservedNames([]));
+	assert.match(unloadedRefusal(both.report)!, /did not load: .*mine: not found/);
+	assert.doesNotMatch(unloadedRefusal(both.report)!, /local-tools/);
+	const one = installPlugins(loads.slice(0, 1), env, reservedNames([]));
+	assert.equal(unloadedRefusal(one.report), undefined);
+	assert.equal(one.report[0].gone, true);
+	assert.deepEqual(pluginNotices(one.report).map((n) => n.text), ["The plugin local-tools is in bots.yaml, and bots no longer comes with this plugin, so it is not loaded and its tools are off. Remove it in Settings, Plugins."]);
 });

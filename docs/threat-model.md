@@ -94,7 +94,7 @@ What this does not stop, in [known issues, scripts and jobs](known-issues.md#scr
 
 ## The web API and token
 
-**What it is.** "Every route checks the Host header; every route except GET /, GET /api/status, GET /oauth/callback, GET /favicon.ico and the page's own files needs the bearer token from ~/.config/bots/token." (the header of `src/web.ts`)
+**What it is.** "Every route checks the Host header; every route except GET /, GET /api/status, GET /oauth/callback, GET /favicon.ico and the page's own files needs the bearer token from ~/.config/bots/token, or a device's own (src/devices.ts)." (the header of `src/web.ts`)
 
 **It stops.** A request to any other route from a page or program that does not hold the token (the open routes show a page, the status and the sign-in callback), and a request with an unexpected Host. `bind` defaults to `127.0.0.1`, and `allowed_hosts` lists the extra Host headers the API accepts.
 

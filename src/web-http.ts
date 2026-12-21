@@ -108,6 +108,19 @@ export function ctEq(a: string, b: string): boolean {
 	return x.length === y.length && timingSafeEqual(x, y);
 }
 
+/** The bearer token a request presented, or "". */
+export const bearerOf = (req: Pick<Req, "headers">): string => {
+	const auth = req.headers.authorization ?? "";
+	return auth.startsWith("Bearer ") ? auth.slice(7) : "";
+};
+
+/**
+ * The tokens that let a page act, which a value typed into it must never be: this computer's (~/.config/bots/token) and, for a request, the one
+ * it presented itself, which is a device's own (src/devices.ts). Asked each time, since Sign out everywhere changes the first.
+ */
+export type PageTokens = (req?: Pick<Req, "headers">) => string[];
+export const pageTokens = (main: () => string): PageTokens => (req) => [...new Set([main(), ...(req && bearerOf(req) ? [bearerOf(req)] : [])])];
+
 export function hostAllowed(config: Config, host: string | undefined): boolean {
 	if (!host) return false;
 	// A browser leaves :443 off the Host of an https page, so an allowed_hosts entry `name:443` matches `name`.

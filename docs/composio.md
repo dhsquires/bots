@@ -4,11 +4,15 @@
 
 ## Turn it on
 
+In Settings, Plugins, add `composio` from the plugins that come with bots, then Apply and restart. It needs nothing in bots.yaml: the Composio tab then asks for the key.
+
+The plugin is also bundled: a `composio:` block in bots.yaml loads it whether or not `plugins:` lists it, and holds its two optional fields.
+
 ```yaml
 composio: {}
 ```
 
-The plugin is bundled: a `composio:` block in bots.yaml loads it whether or not `plugins:` lists it. Two optional fields: `user_id`, the Composio user every account of this house is made under (default: one made once, `bots-<owner id>-<8 letters>`, kept in the state file), and `base_url`, Composio's API (default `https://backend.composio.dev/api/v3.1`; https, or http on this computer for a test). The key is new: a bots.yaml with it does not start on a build from before this plugin, so add it after the deploy.
+`user_id` is the Composio user every account of this house is made under (default: one made once, `bots-<owner id>-<8 letters>`, kept in the state file), and `base_url` Composio's API (default `https://backend.composio.dev/api/v3.1`; https, or http on this computer for a test). With no block, both are their defaults. The key is new: a bots.yaml with it does not start on a build from before this plugin, so add it after the deploy.
 
 ## What the Composio tab shows
 

@@ -33,7 +33,7 @@ import { headSha, type Runtime } from "./runtime.ts";
 import { CHECKOUT, realOr } from "./shell-box.ts";
 import { detectSupervisor, supervisorName, thisProcess, type Detected } from "./supervisor.ts";
 import { checkView, copyOf, performUpdate, updateView, run as runProgram, type Copy, type Fetch, type UpdateView } from "./release.ts";
-import { fromOwnerDevice, json, jsonOf } from "./web-http.ts";
+import { fromOwnerDevice, json, jsonOf, type PageTokens } from "./web-http.ts";
 
 type Res = http.ServerResponse;
 /** What of the runtime the Settings routes use. */
@@ -125,8 +125,8 @@ export function runPluginsJson(house: string, folder?: string): Promise<PluginsJ
 export type Helpers = {
 	config: Config;
 	hooks: SettingsHooks;
-	/** The page's own token, so a model key that is the token is refused. */
-	token?: string;
+	/** The page's own tokens, so a model key that is one of them is refused. */
+	tokens?: PageTokens;
 };
 
 /** A parser's sentence without the file it names, for the page. */
@@ -812,7 +812,7 @@ export function settingsWrites(h: Helpers) {
 				const key = typeof b.key === "string" ? b.key.trim() : "";
 				if (!isKeyFileName(file)) return { status: 400, body: { error: `The key file's name must be ${KEY_FILE_RULE}.` } };
 				if (!key || key.length > 4096 || /[\s\0-\x1f\x7f]/.test(key)) return { status: 400, body: { error: "Paste the key alone: no spaces or line breaks, at most 4096 characters." } };
-				if (h.token && key === h.token) return { status: 400, body: { error: "That is this page's own access token, not the model's key." } };
+				if (h.tokens?.(req).includes(key)) return { status: 400, body: { error: "That is this page's own access token, not the model's key." } };
 				const dir = path.join(home, ".config", "bots");
 				try {
 					ensureOwnDir(dir, (l) => r.log(l));

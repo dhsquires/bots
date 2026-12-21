@@ -1,6 +1,6 @@
 // The JSON and SSE API and the web page, on node:http: every route of the retired Rust daemon. Every route checks the Host header;
 // every route except GET /, GET /api/status, GET /oauth/callback, GET /favicon.ico and the page's own files (GET /ui/css/*.css, GET /ui/app/*.{js,css})
-// needs the bearer token from ~/.config/bots/token. GET /api/settings and POST /api/settings/model/check serve the Settings page. A connection's secret is
+// needs the bearer token from ~/.config/bots/token, or a device's own (src/devices.ts). GET /api/settings and POST /api/settings/model/check serve the Settings page. A connection's secret is
 // written only by the routes under /api/connections/:name/secrets (src/web-connections.ts), and a set only from the owner's own device.
 // The owner answers a surface (a question with buttons or a form a persona made, src/surface.ts) through GET /api/surfaces and
 // POST /api/surfaces/:id/action, which only ever writes an untrusted message from bots to the persona that made it.
@@ -11,11 +11,13 @@ import { decisionText, runDecisions } from "./decisions.ts";
 import { undoNote } from "./notes.ts";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
-import { addSubscription, ApprovalPush, checkSubscription, pushAll, readSubscriptions, removeSubscription, vapid, type Subscription } from "./push.ts";
+import { addSubscription, ApprovalPush, checkSubscription, pushAll, readSubscriptions, removeSubscription, removeSubscriptionsOf, vapid, type Subscription } from "./push.ts";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Config } from "./config.ts";
+import { rotateToken, tokenPath, type Config } from "./config.ts";
+import { Devices } from "./devices.ts";
+import { deviceRoutes } from "./web-devices.ts";
 import { MAX_UPLOAD, storeUpload, TYPES, workFile } from "./attachments.ts";
 import { openConfined, PERSONA, TOKEN } from "./house.ts";
 import { localDate, localIso, readDay, readRecord } from "./records.ts";
@@ -30,7 +32,7 @@ import { findAsset, newRelist, sendFile, uiAssets, uiBuild } from "./ui-files.ts
 import { connectionRoutes, type McpDeps } from "./web-connections.ts";
 import { personaRoutes } from "./web-personas.ts";
 import { MESSAGE_PREFIXES, messageRoutes } from "./web-messages.ts";
-import { bodyOf, ctEq, error, fromOwnerDevice, fromThisMac, hostAllowed, json, jsonOf, readJson, readRaw, type Res } from "./web-http.ts";
+import { bearerOf, bodyOf, ctEq, error, fromOwnerDevice, fromThisMac, hostAllowed, json, jsonOf, pageTokens, readJson, readRaw, type Res } from "./web-http.ts";
 
 export { callbackFor, callbackUrls, fromOwnerDevice, fromThisMac, hostAllowed } from "./web-http.ts";
 export { setupJson } from "./web-personas.ts";
@@ -101,17 +103,30 @@ export async function listen(config: Config, token: string, opts: ListenOpts = {
 	const pageBuild = () => (build ??= uiBuild([UI, ...[...assets.values()].map((a) => a.file), ...(plugins?.assets() ?? []).map((a) => a.file)]));
 	const pushEnv = { ...process.env, HOME: opts.home ?? process.env.HOME };
 	let approvalPush: ApprovalPush | undefined;
-	const settings = settingsWrites({ config, hooks: opts, token });
-	const connections = connectionRoutes({ config, token, deps: opts.mcp });
-	const personas = personaRoutes({ token, pages: () => plugins?.pages((plugin, page) => rt!.houses.badge(plugin, page)) ?? [], relist: connections.relist, fetch: opts.share?.fetch });
-	const messages = messageRoutes({ token });
+	// This computer's token (~/.config/bots/token) lets in the CLI, Bots.app and a browser `bots open` signed in; any other browser has one of its
+	// own (src/devices.ts). Sign out everywhere replaces the first, in the file and here, so nothing below keeps a copy of it.
+	let main = token;
+	const home = opts.home ?? process.env.HOME ?? "/";
+	const devices = new Devices(home, { warn: (l) => (rt ? rt.log(l) : console.error(l)) });
+	const tokens = pageTokens(() => main);
+	/** A device was removed, or every browser signed out: its notifications go, and the page's event stream it holds open ends now. */
+	const dropped = (d: string | "all") => {
+		removeSubscriptionsOf(d, pushEnv);
+		for (const [s, by] of streams) if (d === "all" || by === d) s.end();
+	};
+	const deviceApi = deviceRoutes({ config, devices, main: () => main, rotate: () => (main = rotateToken(tokenPath(home))), dropped });
+	const settings = settingsWrites({ config, hooks: opts, tokens });
+	const connections = connectionRoutes({ config, tokens, deps: opts.mcp });
+	const personas = personaRoutes({ tokens, pages: () => plugins?.pages((plugin, page) => rt!.houses.badge(plugin, page)) ?? [], relist: connections.relist, fetch: opts.share?.fetch });
+	const messages = messageRoutes({ tokens });
 	/** Which module answers under which prefixes: each says whether the route was one of its own. */
 	const modules: { prefixes: readonly string[]; handle: (r: Runtime, req: http.IncomingMessage, res: Res, method: string, route: string, url: URL) => Promise<boolean> }[] = [
 		{ prefixes: ["/api/connections"], handle: connections.handle },
 		{ prefixes: ["/api/personas"], handle: personas.handle },
 		{ prefixes: MESSAGE_PREFIXES, handle: messages.handle },
 	];
-	const streams = new Set<Res>();
+	/** The open event streams, each with the device whose token asked for it ("" for this computer's token). */
+	const streams = new Map<Res, string>();
 	let openReads = 0;
 	const server = http.createServer((req, res) => {
 		void handle(req, res).catch((err) => {
@@ -125,17 +140,30 @@ export async function listen(config: Config, token: string, opts: ListenOpts = {
 	/** The one-time codes of `bots open`, each with when it stops working. */
 	const codes = new Map<string, number>();
 
-	/** POST /api/signin {code}: the token, for a code from /api/signin/code that has not been used or expired, to this computer's own browser only. */
+	/**
+	 * POST /api/signin {code}: a token, for a code that has not been used or expired. A code of `bots open` (/api/signin/code) answers this
+	 * computer's token, to this computer's own browser only. A link from Settings, Devices answers a new token made for the browser that asks,
+	 * on any address the house allows: the link is meant for another device, and it is the secret.
+	 */
 	async function signIn(req: http.IncomingMessage, res: Res): Promise<void> {
 		const headers = { "cache-control": "no-store" };
-		if (!fromThisMac(config, req)) return json(res, 403, { error: `A sign-in link works only in a browser on the computer bots runs on (http://127.0.0.1:${config.port}/).` }, headers);
 		const got = await jsonOf(req, { max: 1024, ms: 10_000 });
 		if (!got.ok) return json(res, 400, { error: 'The body must be {"code": "..."}.' }, headers);
 		const code = (got.value as { code?: unknown } | null)?.code;
+		const gone = "This sign-in link was used already or is too old. Make a new one: bots open on the computer bots runs on, or Add a device in Settings.";
+		if (typeof code === "string" && devices.waiting(code)) {
+			const made = devices.trade(code);
+			if (!made) return json(res, 410, { error: gone }, headers);
+			rt?.log(`INFO devices: ${made.device.id} was let in`);
+			return json(res, 200, { token: made.token, device: made.device.id }, headers);
+		}
+		// A code of `bots open` shown to another device is not spent, and says where it works; anything else is a link that is gone.
+		const known = typeof code === "string" && codes.has(code);
+		if (!fromThisMac(config, req)) return json(res, known ? 403 : 410, { error: known ? `This sign-in link works only in a browser on the computer bots runs on (http://127.0.0.1:${config.port}/).` : gone }, headers);
 		const at = typeof code === "string" ? codes.get(code) : undefined;
 		if (typeof code === "string") codes.delete(code);
-		if (at === undefined || at <= Date.now()) return json(res, 410, { error: "This sign-in link was used already or is too old. Run bots open again." }, headers);
-		return json(res, 200, { token }, headers);
+		if (at === undefined || at <= Date.now()) return json(res, 410, { error: gone }, headers);
+		return json(res, 200, { token: main }, headers);
 	}
 
 	async function handle(req: http.IncomingMessage, res: Res): Promise<void> {
@@ -176,11 +204,9 @@ export async function listen(config: Config, token: string, opts: ListenOpts = {
 			return error(res, 404, "not found");
 		}
 		const open = method === "GET" && (route === "/" || route === "/api/status" || route === "/oauth/callback" || asset !== undefined || route === "/favicon.ico");
-		if (!open) {
-			const auth = req.headers.authorization ?? "";
-			const given = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-			if (!ctEq(given, token)) return error(res, 401, "missing or wrong token");
-		}
+		// The device the request's token is, when it is not this computer's: undefined for an open route too.
+		const device = open || ctEq(bearerOf(req), main) ? undefined : devices.find(bearerOf(req));
+		if (!open && !device && !ctEq(bearerOf(req), main)) return error(res, 401, "missing or wrong token");
 		// The page names no icon, so a browser asks for this one on every load: "no icon" with no token is quieter than a 401 in its console.
 		if (method === "GET" && route === "/favicon.ico") {
 			res.writeHead(204, { "cache-control": "max-age=86400" });
@@ -203,6 +229,8 @@ export async function listen(config: Config, token: string, opts: ListenOpts = {
 			codes.set(code, now + SIGNIN_MS);
 			return json(res, 200, { code, expires_in: SIGNIN_MS / 1000 }, { "cache-control": "no-store" });
 		}
+
+		if ((route === "/api/devices" || route.startsWith("/api/devices/")) && (await deviceApi.handle(r, req, res, method, route, device))) return;
 
 		if (method === "GET" && route === "/api/model") return json(res, 200, { configured: r.modelConfigured, ...(r.modelView ?? {}) }, { "cache-control": "no-store" });
 
@@ -386,7 +414,7 @@ export async function listen(config: Config, token: string, opts: ListenOpts = {
 				const why = checkSubscription(body.subscription);
 				if (why) return json(res, 400, { error: `Notifications were not turned on: ${why}.` });
 				const label = typeof body.label === "string" && body.label.trim() ? body.label.trim() : "a browser";
-				addSubscription(body.subscription as Subscription, label, new Date(r.now()), pushEnv);
+				addSubscription(body.subscription as Subscription, label, new Date(r.now()), pushEnv, device?.id);
 				r.log(`INFO push: notifications turned on for ${label.slice(0, 80)}`);
 				return json(res, 200, { on: true });
 			}
@@ -422,7 +450,7 @@ export async function listen(config: Config, token: string, opts: ListenOpts = {
 		if (method === "GET" && route === "/api/events") {
 			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
 			res.write(": bots\n\n");
-			streams.add(res);
+			streams.set(res, device?.id ?? "");
 			// A client that stops reading is dropped past SSE_MAX_BUFFERED (src/sse.ts); its page reconnects.
 			const off = r.bus.subscribe((e) => sseWrite(res, `data: ${JSON.stringify(e)}\n\n`));
 			const ping = setInterval(() => sseWrite(res, ": keep-alive\n\n"), 15_000);
@@ -471,7 +499,7 @@ export async function listen(config: Config, token: string, opts: ListenOpts = {
 			rt = x;
 			approvalPush = new ApprovalPush(() => x.approvalCount(), (note) => pushAll(note, { env: pushEnv, ...(opts.push?.fetch ? { fetch: opts.push.fetch } : {}), log: (l) => x.log(l) }));
 			approvalPush.start(opts.push?.everyMs);
-			const holdsToken = (t: string) => holdsPiece(t, token);
+			const holdsToken = (t: string) => holdsPiece(t, main);
 			plugins = new PluginWeb({ port: config.port, hostAllowed: (host) => hostAllowed(config, host), holdsToken, now: () => x.now(), log: (l) => x.log(l), problem: (n, t) => pluginProblem(x.plugins.report, n, t), ...(opts.plugins ? { opts: opts.plugins } : {}) });
 			plugins.start(x.plugins.active, (c, a) => Object.freeze({ ...x.serviceEnv(c), holdsToken, ...(a.plugin.apps === true ? connections.pluginApps(x, a.name) : {}) }));
 		},
@@ -479,7 +507,7 @@ export async function listen(config: Config, token: string, opts: ListenOpts = {
 			new Promise((resolve) => {
 				approvalPush?.stop();
 				plugins?.close();
-				for (const s of streams) s.end();
+				for (const s of streams.keys()) s.end();
 				server.close(() => resolve());
 				server.closeAllConnections();
 			}),

@@ -5,6 +5,8 @@ import { dropToken as forget } from "./late.ts";
 export const TOKEN_KEY = "bots.token";
 export let token = "";
 export function setToken(v: string) { token = v; }
+/** A token the server handed this browser in place of its own (Sign out everywhere): used from now on and kept as a pasted one is. */
+export function keepToken(v: string) { setToken(v); try { localStorage.setItem(TOKEN_KEY, v); } catch { /* no storage */ } }
 
 /** `bots open` opens #/signin/<code>: a code good once, traded here for the token (POST /api/signin), then gone from the address. */
 const SIGNIN = /^#\/signin\/([A-Za-z0-9_-]{16,64})$/;

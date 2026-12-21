@@ -46,7 +46,19 @@ Both agents pass the supervisor check of the Settings page, so Apply and restart
 
 ## Signing in
 
-The page asks for the token in `~/.config/bots/token` once per browser. `bots open` does it for you: it asks the running bots for a code that works once and for two minutes (`POST /api/signin/code`, which needs the token), and opens `http://127.0.0.1:<port>/#/signin/<code>`. The page takes the code out of the address first, then trades it for the token (`POST /api/signin`, which needs no token but answers only a browser on this computer: loopback Host and peer, no proxy header, no Origin or a loopback one), and keeps the token as a pasted one is kept. A used, unknown or expired code answers 410. At most five codes wait at once. A browser on another device (over Tailscale Serve) still takes the pasted token.
+A browser on the computer bots runs on signs in with `bots open`: it asks the running bots for a code that works once and for two minutes (`POST /api/signin/code`, which needs the token), and opens `http://127.0.0.1:<port>/#/signin/<code>`. The page takes the code out of the address first, then trades it for the token (`POST /api/signin`, which needs no token but answers a code of `bots open` only to a browser on this computer: loopback Host and peer, no proxy header, no Origin or a loopback one), and keeps the token as a pasted one is kept. A used, unknown or expired code answers 410. At most five codes wait at once. That token is this computer's, the file `~/.config/bots/token`: the `bots` command, Bots.app and a browser opened with `bots open` use it, and the page still takes it pasted.
+
+### Devices
+
+Every other browser (a phone, another computer over Tailscale Serve) is let in from a browser that is signed in, with no terminal: Settings, System, Devices. Type a name for the device and press Make a link. The card shows a link and its QR code that work once, for two minutes, at each address another device can open bots on (every `allowed_hosts` name, over https for a name with no port or `:443`, else http; with none, only this computer's own address, and the card says a phone needs one it can reach). Opening the link on the device trades the code (`POST /api/signin`, on any address the house allows: the link is the secret) for a token made for that browser alone. bots keeps only a hash of it, in `~/.config/bots/devices.json` (0600), beside the token and shared by every house of this user, as the token is.
+
+The card lists the devices let in, each with its name, the day it was let in and the day it was last used, and marks the browser you are looking at.
+
+- **Remove** shuts one device out at its next request: its token stops working, the event stream it holds open ends, and the notifications it turned on stop. The others notice nothing.
+- **Sign out everywhere**, for a lost device or a token that leaked, asks once, then removes every device, forgets the links that wait, turns notifications off everywhere and writes a new `~/.config/bots/token`, which the running bots uses at once. The browser that pressed it keeps working only when it held this computer's token: it is handed the new one. The `bots` command and Bots.app read the new file by themselves.
+- Making a link, removing another device and signing everything out need the owner's own device, as every Settings change does: a browser on the computer bots runs on, or one of your devices through Tailscale Serve. Any other signed-in browser sees the list and may sign itself out.
+
+The routes are `GET /api/devices`, `POST /api/devices/link {name}`, `POST /api/devices/<id>/revoke` and `POST /api/devices/signout {confirm: true}` (`src/web-devices.ts`, `src/devices.ts`). At most 20 devices are let in and five links wait at once. A value typed into the page that is the page's own token, this computer's or a device's, is refused wherever a secret is typed, as before.
 
 ## Updating
 

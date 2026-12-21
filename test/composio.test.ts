@@ -90,7 +90,7 @@ async function fakeComposio() {
 	return { seen, state, base: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}/api/v3.1`, close: () => server.closeAllConnections() ?? server.close() };
 }
 
-async function start() {
+async function start(opts: { block?: boolean } = {}) {
 	const fake = await fakeComposio();
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pibots-composio-"));
 	const file = path.join(dir, "config", "connections.json");
@@ -98,7 +98,7 @@ async function start() {
 	fs.writeFileSync(file, JSON.stringify({ connections: {} }), { mode: 0o600 });
 	const store = keychainStore({ bin: fakeSecurity(dir), timeoutMs: 500 });
 	const port = await freePort();
-	const house = makeHouse({ dev: persona("D.", "  session: fresh\n"), chief: persona("C.") }, `port: ${port}\ncomposio:\n  base_url: ${fake.base}\n  user_id: tester\n`);
+	const house = makeHouse({ dev: persona("D.", "  session: fresh\n"), chief: persona("C.") }, opts.block === false ? `port: ${port}\n` : `port: ${port}\ncomposio:\n  base_url: ${fake.base}\n  user_id: tester\n`);
 	const stateFile = path.join(dir, "config", "composio.json");
 	const logoFetch = (async () => new Response(Buffer.from("PNG"), { headers: { "content-type": "image/png" } })) as unknown as typeof fetch;
 	const pdir = path.join(import.meta.dirname, "..", "plugins", "composio");
@@ -138,6 +138,17 @@ test("the bots.yaml block, the app name and the definition", () => {
 	assert.equal(appName("googlecalendar"), "composio-googlecalendar");
 	assert.equal(appName("a".repeat(30)), undefined, "a connection name is at most 32");
 	assert.deepEqual(definition("Gmail", "https://x/mcp", ["A"]), { type: "mcp", url: "https://x/mcp", description: "Gmail through Composio", auth: { kind: "header", name: "x-api-key" }, reads: ["A"] });
+});
+
+test("added from Settings with no composio: block, it starts on the defaults", async () => {
+	const s = await start({ block: false });
+	try {
+		const st = await s.plug("status");
+		assert.equal(st.status, 200);
+		assert.deepEqual(st.body, { key: false, local: true, port: s.rt.config.port, apps: [], pending: [] });
+	} finally {
+		await s.close();
+	}
 });
 
 test("key, catalogue, Connect, sign-in, app; given to a bot from Apps with the card's sentences first; a held app stays; removing clears Composio", async () => {

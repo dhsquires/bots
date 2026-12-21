@@ -123,7 +123,7 @@ import { processLog } from "./log.ts";
 import { CONTEXT_FULL, CONTEXT_PARTIAL, REPORTED, pluginRuns, reportedFailure, clearedIn, contextStopped, cutResults, days, failureNotice, interruptOrphansOnce, keptWork, lastText, patchRecord, readRecord as readRunRecord, recordDate, recordPath, givenUpRecord, senderTail, localDate, localIso, readDay, runEntries, runningRecord, settle, summarize, toolCalls, writeRecord, type RunRecord } from "./records.ts";
 import { compactionMarker, toTranscript, type TxMessage } from "./transcript.ts";
 import { botsExtension, reservedNames } from "./tools/index.ts";
-import { claimable, claimRefusal, installPlugins, loadPlugins, pluginEnv, pluginProblem, pluginSpecs, readBundledHeaders, startRefusal, unloadedRefusal, type Installed, type PluginLoad } from "./plugin.ts";
+import { claimable, claimRefusal, installPlugins, loadPlugins, pluginEnv, pluginNotices, pluginProblem, pluginSpecs, readBundledHeaders, startRefusal, unloadedRefusal, type Installed, type PluginLoad } from "./plugin.ts";
 import type { PluginPersonaState, PluginWaiting, ServiceEnv } from "./plugin-api.ts";
 import { clearPluginPaths, setPluginPaths, shellPathProblem, within } from "./shell-box.ts";
 import { Houses } from "./plugin-house.ts";
@@ -1213,16 +1213,15 @@ export class Runtime {
 	}
 
 	/**
-	 * Once per start: what the plugins give, and each tool a plugin could not install (its name is a core tool's, an MCP server's or an earlier
-	 * plugin's). Notices are once per text.
+	 * Once per start: what the plugins give, and what the owner is told of them (pluginNotices: a tool that could not be installed, a plugin a
+	 * release dropped). Notices are once per text.
 	 */
 	private noticePlugins(): void {
-		this.log(`EVENT plugins ${this.plugins.report.map((r) => `${r.name}(${r.tools.length} tools)`).join(" ") || "none"}`);
-		for (const r of this.plugins.report)
-			for (const s of r.skipped) {
-				this.log(`WARN plugin ${r.name}: its tool ${s.name} is not installed: ${s.why}`);
-				this.notice(`The plugin ${r.name} gives a tool called ${s.name}, which is not installed: ${s.why}. Its other tools work.`, `plugin-skip-${hashText(`${r.name} ${s.name} ${s.why}`)}`);
-			}
+		this.log(`EVENT plugins ${this.plugins.report.filter((r) => r.state === "loaded").map((r) => `${r.name}(${r.tools.length} tools)`).join(" ") || "none"}`);
+		for (const n of pluginNotices(this.plugins.report)) {
+			this.log(`WARN plugin ${n.warn}`);
+			this.notice(n.text, n.id);
+		}
 	}
 
 	/** What the Activity feed calls a tool a change of the Setup page names: the page's own label, a plugin's, or the bare name. */

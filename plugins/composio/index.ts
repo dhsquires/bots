@@ -76,7 +76,8 @@ export function definition(name: string, url: string, reads: string[]): Record<s
 }
 
 export function start(env: ServiceEnv, opts: { stateFile?: string; fetcher?: typeof fetch } = {}) {
-	const cfg = env.config as ComposioConfig;
+	// No block: added from Settings, Plugins, which writes none. Both fields are optional, so it runs on the defaults.
+	const cfg = (env.config as ComposioConfig | undefined) ?? { baseUrl: DEFAULT_BASE };
 	if (!env.apps || !env.secret) throw new Error("composio needs the apps seam (apps: true)");
 	const apps = env.apps;
 	const secret = env.secret;

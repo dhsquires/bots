@@ -18,6 +18,8 @@ Check now sends the request `node src/cli.ts config check` sends, to the model t
 
 A plugin that did not load stops the start, so a running house never has one; a state other than loaded shows only in the rare case a test gives one. A plugin that loaded with a part that did not start (its `house(env)` or service `start(env)` threw, or another plugin has its message kind) says "Partly loaded", with what did not start; its tools still work.
 
+**Devices** (Settings, System) lists the browsers let in with a token of their own and lets one more in with a link and a QR code that work once; Remove shuts one out, and Sign out everywhere removes them all and gives this computer a new token ([Running](running.md#devices)).
+
 **Updates.** The version that runs, Check for updates, and when a newer release is out its tag, a link to its release notes and Update to it, which asks once more and then updates and restarts ([Running](running.md#updating)); with a version kept from before, Go back to it, which asks too. While it works the card says so and has no buttons, and after the restart it says which version is back. While bots restarts, from here or from Apply and restart, the page asks for the settings every two seconds until another process answers, and only while Settings is open: leaving it stops the asking, and Settings opened again reads what runs. A git clone and a copy the installer did not make show why they are not updated here, and nothing else.
 
 **This computer.** The bots version (from package.json, with the short commit when it runs from a clone), the house folder and what keeps secrets: the login Keychain, encrypted files, or memory for a runtime a test gives its secrets.

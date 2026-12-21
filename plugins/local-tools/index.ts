@@ -1,11 +1,11 @@
-// The owner's own tools, shipped in this repo as the first plugin: the web through only-cli (oc), the knowledge bases (kb_search), the
-// speaker (vox), checks of this Mac (check), and the image and video servers (imagegen, videogen). Each declares what it does; the
-// core decides who gets it and enforces what is declared (docs/plugins.md). The names and the replay modes are what Pi Durable
-// records calls by: they never change. It is not a template for a plugin: it imports core helpers (text.ts, the shell and house files),
-// which a plugin outside this repo cannot. plugins/moon is the example to copy.
+// The maintainer's own tools: the web through only-cli (oc), the knowledge bases (kb_search), the speaker (vox), checks of this computer
+// (check), and the image and video servers (imagegen, videogen). They need his programs and are of no use without them, so a release leaves
+// this folder out (.gitattributes); it stays in the repository because the tests of the plugin seam run on it. Each tool declares what it
+// does; the core decides who gets it and enforces what is declared (docs/plugins.md). The names and the replay modes are what Pi Durable
+// records calls by: they never change. It imports nothing at runtime but node and its own files (own.ts), so a copy of the folder in a
+// house's plugins/ loads there. plugins/moon is the example to copy.
 import fs from "node:fs";
-import type { PluginEnv, PluginTool } from "../../src/plugin-api.ts";
-import { definePlugin } from "../../src/plugin-api.ts";
+import type { Plugin, PluginEnv, PluginTool } from "../../src/plugin-api.ts";
 import { checkTool } from "./checks.ts";
 import { kbSearchBin, kbTool } from "./kb.ts";
 import { bins, mediaTools } from "./media.ts";
@@ -87,8 +87,10 @@ function tools(env: PluginEnv): PluginTool[] {
 	];
 }
 
-export default definePlugin({
+const plugin: Plugin = {
 	name: "local-tools",
 	description: "The owner's own tools: the web, the knowledge bases, the speaker, Mac checks, images and video.",
 	tools,
-});
+};
+
+export default plugin;

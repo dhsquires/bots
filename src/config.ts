@@ -10,6 +10,7 @@ import { DEFAULT_MCP_CONFIG } from "./mcp.ts";
 import { sessionDefault, budgetFor } from "./budget.ts";
 import { parseModels, type ModelSettings } from "./model.ts";
 import { HouseFolderError, parseOwner, type Owner } from "./owner.ts";
+import { writeAtomic } from "./fsx.ts";
 import { ensureOwnDir, readOwnSecret } from "./secret-file.ts";
 import { hasHidden } from "./text.ts";
 
@@ -303,5 +304,13 @@ export function ensureToken(file: string, warn: (line: string) => void = (l) => 
 	} finally {
 		fs.closeSync(fd);
 	}
+	return token;
+}
+
+/** A new token in place of the one there, for Sign out everywhere: written whole, 0600, so a reader gets the old one or the new one. */
+export function rotateToken(file: string, warn: (line: string) => void = (l) => console.error(l)): string {
+	ensureOwnDir(path.dirname(file), warn);
+	const token = randomBytes(32).toString("hex");
+	writeAtomic(file, token, { mode: 0o600 });
 	return token;
 }

@@ -366,6 +366,10 @@ main.wide { max-width: none; padding-bottom: 40px; }
 .sched .text { margin-top: 2px; }
 .about-h { font-size: 13px; font-weight: 600; color: var(--muted); margin: 18px 0 4px; }
 .setup-note { margin: 0 0 4px; font-size: 14px; color: var(--muted); }
+.device-link { display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: flex-start; }
+.device-link p { margin: 0 0 8px; max-width: 420px; }
+.device-qr { width: 176px; height: 176px; flex: none; border-radius: 10px; }
+.device-url { font-size: 13px; overflow-wrap: anywhere; user-select: all; }
 .setup-note p { margin: 0; }
 .setup-text { font-family: var(--mono); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .set-h { color: var(--fg); display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 34px 0 6px; font-size: 18px; font-weight: 650; letter-spacing: -.01em; }

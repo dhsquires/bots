@@ -1,6 +1,6 @@
 {
   "name": "bots",
-  "version": "0.7.20",
+  "version": "0.7.21",
   "license": "Apache-2.0",
   "author": "Field Bureau and Werkstatt LLC (https://fieldbw.com)",
   "private": true,
@@ -50,6 +50,7 @@
     "@types/ws": "8.18.2",
     "@vitejs/plugin-react": "6.3.1",
     "jsdom": "31.0.1",
+    "qrcode-generator": "2.0.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typescript": "7.0.2",

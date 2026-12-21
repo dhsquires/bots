@@ -4,9 +4,8 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import nodeOs from "node:os";
 import path from "node:path";
-import { defineTool } from "@earendil-works/pi-durable";
-import { obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import type { PluginEnv } from "../../src/plugin-api.ts";
+import { defineTool, obj, oneOf, opt, str } from "./own.ts";
 
 type Os = PluginEnv["host"]["os"];
 

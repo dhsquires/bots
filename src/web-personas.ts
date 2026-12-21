@@ -25,7 +25,7 @@ import type { RunsOnView } from "./runs-on.ts";
 import type { WorkspaceView } from "./workspace-settings.ts";
 import type { PersonaSettingsView } from "./persona-settings.ts";
 import type { PageView } from "./plugin-web.ts";
-import { error, json, jsonOf, readJson, type Res } from "./web-http.ts";
+import { error, json, jsonOf, readJson, type PageTokens, type Res } from "./web-http.ts";
 
 /** What of the runtime these routes use. */
 export type PersonasHost = Pick<Runtime, "house" | "broker" | "browsers" | "bus" | "checker" | "currentSession" | "deletePersona" | "deleteRefusal" | "deleteSkill" | "gate" | "goals" | "housePaused" | "importPersona" | "log" | "markRead" | "mcp" | "mcpDeferred" | "memoryEditSetup" | "modelConfigured" | "modelIdOf" | "mutedView" | "now" | "own" | "ownerPausedSince" | "pausedUntil" | "personas" | "personaSettingsSetup" | "plugins" | "queue" | "requestUpkeep" | "restoreSkill" | "runsOnSetup" | "sessionsOf" | "sessionView" | "setGrant" | "setMemory" | "setPersonaSettings" | "setRunsOn" | "setTool" | "spend" | "spendCaps" | "toolsSetup" | "unreadAll" | "workspaceAction" | "workspaceSetup">;
@@ -157,8 +157,8 @@ export function setupJson(rt: PersonasHost, p: Persona, mcpDeferred = false, too
  * The routes, given the page's token (an export scrubs it), the plugins' pages the sidebar shows now, what to do when an app is given or
  * taken (the Apps page's listing is made again), and, for a test, GitHub's fetch for an import.
  */
-export function personaRoutes(o: { token: string; pages: () => PageView[]; relist: () => void; fetch?: typeof fetch }) {
-	const { token } = o;
+export function personaRoutes(o: { tokens: PageTokens; pages: () => PageView[]; relist: () => void; fetch?: typeof fetch }) {
+	const { tokens } = o;
 
 	/** Answers a route under /api/personas; false when it is none of these. */
 	async function handle(r: PersonasHost, req: http.IncomingMessage, res: Res, method: string, route: string): Promise<boolean> {
@@ -265,7 +265,7 @@ export function personaRoutes(o: { token: string; pages: () => PageView[]; relis
 			if (!PERSONA.test(id)) return error(res, 400, "bad persona id");
 			if (id === ADMIN) return error(res, 403, "The admin is the house's own, and every house has one: it is not shared.");
 			if (!r.house.isPersona(id)) return error(res, 404, `no persona ${id}`);
-			const ex = exportPersona(r.house, id, [token]);
+			const ex = exportPersona(r.house, id, tokens(req));
 			return json(res, 200, { persona: id, file: `${id}.zip`, zip: zipOf(ex).toString("base64"), files: ex.files.map((f) => f.path), left_out: ex.leftOut, scrubbed: ex.scrubbed, warnings: ex.warnings }, { "cache-control": "no-store" });
 		}
 		// POST /api/personas/import {url} | {zip, name} | {files, name, source}, with `as` for the id: a card on Approvals, never a write. The bearer token, JSON of at most 4 MB.

@@ -1,10 +1,9 @@
 // kb_search: the owner's knowledge bases, read-only. A port of ~/.config/opencode/plugins/kb.js.
 import fs from "node:fs";
 import path from "node:path";
-import { defineTool } from "@earendil-works/pi-durable";
-import { num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import type { PluginEnv } from "../../src/plugin-api.ts";
 import { exec, first, HOME, onPath, PATH } from "./exec.ts";
+import { defineTool, num, obj, oneOf, opt, str } from "./own.ts";
 
 /** The kb-search program, or undefined when it is not installed here. */
 export const kbSearchBin = (): string | undefined => first([...onPath("kb-search"), path.join(kbRoot(), "bin", "kb-search")]);

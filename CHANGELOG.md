@@ -2,6 +2,12 @@
 
 What changed in each release, in the words of someone who uses bots. A release is a tag `vX.Y.Z` with a GitHub release whose notes are its section here ([Releasing](docs/releasing.md)).
 
+## 0.7.21
+
+- Another browser is let in from Settings, with no terminal. Settings, System has a Devices card: type a name, press Make a link, and open the link or scan its QR code on the phone or the other computer. It works once, for two minutes. Each device gets a token of its own, so Remove shuts one out and the others notice nothing. Sign out everywhere removes them all and gives this computer a new token, for a lost device or a token that leaked. Making a link and removing a device need the computer bots runs on, or one of your devices through Tailscale Serve. The token in `~/.config/bots/token` stays for the `bots` command, Bots.app and `bots open`.
+- Composio works when it is added from Settings, Plugins. It used to show as installed and do nothing, because it waited for a `composio:` block in bots.yaml that the page never writes. Thanks to [dhsquires](https://github.com/dhsquires), who found it and sent the same fix (#1).
+- `local-tools` no longer comes with bots. Its six tools (`oc`, `kb_search`, `vox`, `check`, `imagegen`, `videogen`) need programs of the maintainer's own computer and were of no use anywhere else. If you added it, bots still starts after this update: you get a notice, and its card in Settings, Plugins has Remove. On Linux this takes the `check` tool with it.
+
 ## 0.7.20
 
 - Your bots can look after your coding agents in Herdr. The new `herdr` plugin (Settings, Plugins) gives a bot three tools: list your Herdr terminals with which agents are idle, read what an agent last did, and type a direction into an idle agent. Every direction waits for you on an approval card that names the terminal and the exact words, unless you started the run yourself ([Herdr](docs/herdr.md)).

@@ -19,6 +19,7 @@ import { render } from "../ui/rerender.ts";
 import { useHouse, useSettings } from "../data/queries.ts";
 import { useEditing, useUi as usePageUi } from "../state/ui.ts";
 import { ABOUT_LINE, AboutSection } from "./About.tsx";
+import { DevicesSection } from "./Devices.tsx";
 import { REVIEW_LINE, ReviewCards } from "./Review.tsx";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -497,7 +498,7 @@ function TabBody({ tab, d, e }: { tab: string; d: Json; e: Json }) {
 	const pluginCards = (where: string) => placed(where).map((p: Json) => <CardOf key={p.plugin} label={cap(p.plugin)}><PluginSettings e={e} p={p} /></CardOf>);
 	if (tab === "model") return <><CardOf label="Model"><ModelSection m={d.model} e={e} /></CardOf><CardOf label="Tokens used"><UseSection /></CardOf>{pluginCards("model")}</>;
 	if (tab === "plugins") return <PluginsSection p={d.plugins} e={e} />;
-	if (tab === "system") return <>{e ? <CardOf label="Who can open this page"><AccessSection e={e} /></CardOf> : null}<CardOf label="Updates"><UpdatesSection d={d} /></CardOf><CardOf label="Notifications"><PushSection /></CardOf><CardOf label="This computer"><ComputerSection c={d.computer} /></CardOf></>;
+	if (tab === "system") return <>{e ? <CardOf label="Who can open this page"><AccessSection e={e} /></CardOf> : null}<CardOf label="Devices"><DevicesSection /></CardOf><CardOf label="Updates"><UpdatesSection d={d} /></CardOf><CardOf label="Notifications"><PushSection /></CardOf><CardOf label="This computer"><ComputerSection c={d.computer} /></CardOf></>;
 	if (e && e.fields) return <><CardOf label="You"><YouSection e={e} /></CardOf><CardOf label="Limits"><LimitsSection e={e} /></CardOf>{pluginCards("general")}</>;
 	return <p className="setup-note">{"These settings could not be read: " + plainReason(e && e.why_not)}</p>;
 }
@@ -1301,7 +1302,7 @@ function AccessSection({ e }: { e: Json }) {
 			<Head title="Who can open this page" />
 			<Row k="Address"><Mono>{a.bind + ":" + a.port}</Mono><Sub>{a.bind === "127.0.0.1" || a.bind === "localhost" ? "Only this computer can reach bots at this address." : "Other computers can reach bots at this address."}</Sub></Row>
 			<Row k="Other names it answers to">{a.allowed_hosts.length ? a.allowed_hosts.map((x: string) => <Mono key={x}>{x + " "}</Mono>) : "None"}<Sub>Extra Host names, for something like Tailscale Serve.</Sub></Row>
-			<p className="setup-note">Change these in bots.yaml by hand, since a wrong value could lock you out; opening this page takes the token in bots' config folder.</p>
+			<p className="setup-note">Change these in bots.yaml by hand, since a wrong value could lock you out. Another browser is let in under Devices, below.</p>
 		</>
 	);
 }

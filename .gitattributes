@@ -4,3 +4,5 @@
 /.claude export-ignore
 /.impeccable export-ignore
 /mac export-ignore
+# The maintainer's own tools need his programs: a release does not carry them. They stay in the repository for the tests that run on them.
+/plugins/local-tools export-ignore
