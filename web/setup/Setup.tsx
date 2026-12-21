@@ -3,6 +3,8 @@
 // the page sends the owner to Admin.
 import { useState, type ReactNode } from "react";
 import { ago, api, archivedBody, type ApiError, clock, focusOnRender, fullDate, kTokens, load, loadSetup, opened, plural, route, runLink, runStatus, S, shortDay, soon, soonAt, tokensShort, usdWords, useWords, who } from "../lib/index.ts";
+import { PluginTab } from "../plugins/Tab.tsx";
+import { setupTabId } from "../plugins/host.ts";
 import { Avatar } from "../shell/Avatar.tsx";
 import { Bar, Card, Row, Sub, TabsNav } from "../ui/Card.tsx";
 import { useEscape } from "../ui/escape.ts";
@@ -611,12 +613,16 @@ export function SetupMain({ id, tab }: { id: string; tab: string }) {
 	};
 	const d = c && c.delete;
 	const err = setupError() || loaded.error;
+	const plugins = (S.pages || []).filter((x) => x.place === "setup");
+	const active = plugins.find((x) => setupTabId(x) === tab);
+	const tabs = [...SETUP_TABS, ...plugins.map((x) => [setupTabId(x), x.label] as const)];
 	return (
 		<main className="set-page">
 			{err ? <div className="error-line">{err}</div> : null}
-			<TabsNav label="Setup sections" tabs={SETUP_TABS.map(([t, label]) => [t, label, setupHref(id, t), marks[t]])} on={tab} />
-			<p className="set-lede">{c && c.edit && c.edit.blocked ? c.edit.blocked : "Its schedule, limits, instructions, memory and tools are changed here, and the session and skill actions work here too; for anything else, ask " + who("admin") + "."}</p>
-			{tab === "schedule" ? <ScheduleTab id={id} p={p} c={c} e={e} />
+			<TabsNav label="Setup sections" tabs={tabs.map(([t, label]) => [t, label, setupHref(id, t), marks[t]])} on={tab} />
+			{!active && <p className="set-lede">{c && c.edit && c.edit.blocked ? c.edit.blocked : "Its schedule, limits, instructions, memory and tools are changed here, and the session and skill actions work here too; for anything else, ask " + who("admin") + "."}</p>}
+			{active ? <Card title={active.label}><PluginTab p={active} persona={id} /></Card>
+				: tab === "schedule" ? <ScheduleTab id={id} p={p} c={c} e={e} />
 				: tab === "tools" ? <ToolsTab id={id} p={p} c={c} />
 				: tab === "knowledge" ? <KnowledgeTab id={id} c={c} e={e} confirmSkill={confirmSkill} setConfirmSkill={setConfirmSkill} />
 				: (

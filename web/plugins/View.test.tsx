@@ -57,6 +57,20 @@ describe("a declarative page", () => {
 		expect(words(s.root.querySelector("main.plugin-page .error-line"))).toMatch(/could not be shown/);
 	});
 
+	test("a Setup tab reads its view for the selected persona only", async () => {
+		const s = await desk();
+		s.S.pages = [{ ...PAGE, place: "setup" }];
+		s.on("GET", "/api/personas/ops/setup", () => ({ jobs: [], skills: [], mcp: [], connections: [] }));
+		await s.go("#/p/ops/setup");
+		await settle(6);
+		expect(s.root.querySelector('a[href="#/p/ops/setup/plugin/dv/main"]')?.textContent).toContain("Desk");
+		expect(s.reads()).toBe(0);
+		await s.go("#/p/ops/setup/plugin/dv/main");
+		await settle(6);
+		expect(s.calls.some((c) => c.path === "/api/plugins/dv/views/main?persona=ops")).toBe(true);
+		expect(words(s.root.querySelector("main .bk-card"))).toMatch(/Today.*Done 0/);
+	});
+
 	test("a Settings tab of its own draws its view, and says so when it has nothing", async () => {
 		const s = await shellPage();
 		s.S.pages = [{ ...PAGE, id: "prefs", label: "Desk settings", place: "settings", query: "prefs" }];

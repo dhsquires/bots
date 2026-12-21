@@ -1,6 +1,6 @@
 # Plugins: Extending bots
 
-**Versioned, still young: `PLUGIN_API` in `src/plugin-api.ts` is 14. A plugin says which version it needs (`api: 14`) and an older bots refuses it with a sentence instead of failing on a missing hook ([API versions](#api-versions)).**
+**Versioned, still young: `PLUGIN_API` in `src/plugin-api.ts` is 20. A plugin says which version it needs (`api: 20`) and an older bots refuses it with a sentence instead of failing on a missing hook ([API versions](#api-versions)).**
 
 A plugin is how bots grows without the core growing: trusted code you install that adds tools, and may own a bots.yaml key, add a house feature that runs on the house's own loop, run a service with routes and a socket, add pages to the web page, and (in this repo) provide models. Bots decides which persona gets a tool and enforces what the plugin declared. A plugin runs in the bots process as you, with your files and your Keychain; nothing here is a sandbox. Install only code you have read.
 
@@ -230,6 +230,8 @@ A page's `place` is `"sidebar"` (the default), `"apps"`, `"settings"`, `"home"` 
 
 A page placed `"settings"` (API 6) is a Settings tab of its own before System, named by the page's label, at the same kind of address, `#/settings/plugin/<plugin>/<page>`, there only while the plugin is loaded: for a plugin's own settings that are more than a few fields (`config.settings`). The tab draws the page alone, in a card under its label, with the same context and `view(ctx)`, without the bar; its `load(ctx)` runs each time the tab opens. It has no `alias` or `icon` (the loader refuses those), and a link to the page's sidebar address, `#/plugin/<plugin>/<page>`, opens the tab. The mcp-server plugin's Agents is the example ([Agents](agents.md)).
 
+A page placed `"setup"` (API 20) gets a tab at `#/p/<id>/setup/plugin/<plugin>/<page>` with no alias or icon. The selected persona's id goes to `usePage().persona`, a declarative view or the module's load and view. This is display context. Check the request and permissions again on the server.
+
 A page placed `"home"` or `"chat"` is a section, not a page: no sidebar entry, address, `alias` or `icon` (the loader refuses those). A Home section is one more group of Needs you, after the core's (and Home no longer says nothing needs you while one is drawn), a chat section in every persona's chat above the thread, each under the page's label and only when the module's `view(ctx)` returns something, so a section that has nothing to say takes no room. In the chat `ctx.persona` is that persona's id (null elsewhere). The module's `load(ctx)` runs when Home or the chat opens, and its `event(ctx, e)` gets the plugin's events as a page's does. Several pages may name one module: it is imported once, and `ctx.page` says which is being drawn. A section may also be declarative ([Declarative pages](#declarative-pages)), as the tasks plugin's are: the tasks waiting on you on Home, a persona's open tasks in its chat. Sections are API 3.
 
 `ui: "ui"` names a folder inside the plugin's own whose plain lower-case `.js` and `.css` files are served with no token at `/ui/plugins/<plugin>/<file>`, by exact URL, listed at start. `pages: [{id, label, module, styles?, alias?, icon?}]` puts each page in the sidebar at `#/plugin/<plugin>/<id>`, or at `#/<alias>` when it has an alias (`board`: a page that was the core's keeps its address; never one of the page's own views), with the icon it names (one of the page's own, `board`, `page` and the rest of `web/shell/icons.ts`) and the count its `badge` hook gives. The rest of the address after the page is the page's own (`#/board/<task id>`); the module and stylesheets must be files in that folder, checked when the plugin loads. The page's own script policy holds: scripts and styles only from this origin, so a page is built from its files and never from markup or a `blob:`.
@@ -307,6 +309,7 @@ Repo plugins can import `checkPath`, `expandHome` and `withPinnedPath` from `src
 - 17: a tool's `ask`, an approval card for a write the core would refuse.
 - 18: managed read opt-ins, the `forget` hook and protected path helpers.
 - 19: managed write opt-ins and the requesting persona in `ask.run`.
+- 20: a tab in each persona's Setup (`place: "setup"`).
 
 A change that would break a plugin written for an earlier version (a field removed or changed in meaning) is named in the release's notes and in [Known Issues](known-issues.md) before it ships; the version only ever adds.
 

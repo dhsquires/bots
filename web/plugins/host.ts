@@ -17,7 +17,7 @@ import { loadConnections, queryClient, S as server } from "../data/server.ts";
 import { emit } from "./bus.ts";
 
 export type PluginPage = { plugin: string; id: string; label: string; query?: string; module?: string; styles?: string[]; place?: string; alias?: string; icon?: string; badge?: number };
-export type HostRoute = { view: string; plugin?: string; page?: string; path?: string[] };
+export type HostRoute = { view: string; id?: string; plugin?: string; page?: string; path?: string[] };
 type Ctx = Readonly<Record<string, unknown>>;
 /** A page's module, as the plugin wrote it. */
 type PageModule = {
@@ -71,11 +71,11 @@ export function contextFor(p: PluginPage, persona: string | null = null): Ctx {
 	const base = "/api/plugins/" + p.plugin + "/";
 	const r = currentRoute();
 	const here = r.view === "plugin" && r.plugin === p.plugin && r.page === p.id;
-	const home = p.place === "apps" || p.place === "settings" ? appsTabHref(p) : p.alias ? "#/" + p.alias : pageHref(p);
+	const home = p.place === "setup" && persona ? "#/p/" + encodeURIComponent(persona) + "/setup/" + setupTabId(p) : p.place === "apps" || p.place === "settings" ? appsTabHref(p) : p.alias ? "#/" + p.alias : pageHref(p);
 	return Object.freeze({
 		plugin: p.plugin,
 		page: p.id,
-		// A section in a persona's chat: that persona's id; null everywhere else.
+		// A persona's chat or Setup tab: that persona's id; null everywhere else.
 		persona,
 		path: here ? Object.freeze([...(r.path || [])]) : Object.freeze([]),
 		// The page's own address, with more of the path: href("t1") is the page's #/<alias or page>/t1.
@@ -209,7 +209,7 @@ export function pluginWide(r: HostRoute) {
 	return !!(e && e.mod && e.mod.wide === true);
 }
 /** Leaving pages: every loaded page but the one the route shows is told it was left. */
-export function leavePluginPages(r: HostRoute | null) { each("leave", r && (r.view === "plugin" || (r.view === "apps" && r.plugin)) ? r.plugin + "/" + r.page : null); }
+export function leavePluginPages(r: HostRoute | null) { each("leave", r && (r.view === "plugin" || ((r.view === "apps" || r.view === "setup") && r.plugin)) ? r.plugin + "/" + r.page : null); }
 /** The tab was hidden: every loaded page is told. */
 export function pluginsHidden() { each("hidden", null); }
 /** The tab came back on a plugin's page: that page is told. */
@@ -228,19 +228,21 @@ export const appsTabs = () => (S.pages || []).filter((p) => p.place === "apps");
 export const settingsTabs = () => (S.pages || []).filter((p) => p.place === "settings");
 export const appsTabOf = (r: HostRoute) => (r.plugin ? (S.pages || []).find((p) => (p.place === "apps" || p.place === "settings") && p.plugin === r.plugin && p.id === r.page) || null : null);
 export const appsTabHref = (p: PluginPage) => "#/settings/plugin/" + encodeURIComponent(p.plugin) + "/" + encodeURIComponent(p.id);
-export function appsTabSection(p: PluginPage): HTMLElement {
+export const setupTabId = (p: PluginPage) => "plugin/" + encodeURIComponent(p.plugin) + "/" + encodeURIComponent(p.id);
+export function appsTabSection(p: PluginPage, persona: string | null = null): HTMLElement {
 	const e = loaded.get(keyOf(p));
 	const plain = (text: string, cls: string) => el("section", { class: "plugin-section", "aria-label": p.label }, el("div", { class: cls }, text));
-	if (!e) { void loadPage(p).then(redraw); return plain("Loading…", "muted"); }
+	if (!e) { void loadPage(p, persona).then(redraw); return plain("Loading…", "muted"); }
 	if (!e.mod && !e.error) return plain("Loading…", "muted");
 	if (!e.mod) return plain(e.error, "error-line");
-	try { return el("section", { class: "plugin-section", "aria-label": p.label }, e.mod.view(contextFor(p))); }
+	try { return el("section", { class: "plugin-section", "aria-label": p.label }, e.mod.view(contextFor(p, persona))); }
 	catch (err) { return plain("The section could not be drawn: " + why(err), "error-line"); }
 }
-/** Opening a plugin's apps tab: its page loads what it shows again, or loads for the first time. */
+/** Opening a plugin's Settings or Setup tab: its page loads what it shows again, or loads for the first time. */
 export async function loadAppsTab(r: HostRoute) {
-	const p = appsTabOf(r);
-	if (p) await loadPage(p);
+	const setup = r.view === "setup";
+	const p = setup ? S.pages?.find((x) => x.place === "setup" && x.plugin === r.plugin && x.id === r.page) : appsTabOf(r);
+	if (p) await loadPage(p, setup ? r.id : null);
 }
 /**
  * Deleting one of a plugin's apps from its tab's table: the page's removeApp(ctx, name) when its module has one (Composio removes it at the

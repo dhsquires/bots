@@ -36,8 +36,9 @@ export type Effect = "read" | "write";
  * 17: PluginTool.ask, a write tool whose call the core puts on an approval card where it would refuse it.
  * 18: protected paths, plugin-managed read opt-ins and HouseHooks.forget.
  * 19: plugin-managed writes through the gate and the requesting persona on approved calls.
+ * 20: a plugin tab on each persona’s Setup page.
  */
-export const PLUGIN_API = 19;
+export const PLUGIN_API = 20;
 
 /** The run a call is in: its id, its deadline, the ids of the messages it holds, and its hop (how many hands the work passed through). */
 export type PluginRun = { readonly id: string; readonly deadline: number; readonly messages: readonly string[]; readonly hop: number };
@@ -333,10 +334,10 @@ export type PluginPage = {
 	/**
 	 * Where it shows: "sidebar" (the default); "apps", a section of Settings' Apps tab under its table, for a plugin that adds apps; "home", a
 	 * section of Home after what needs you; "chat", a section of each persona's chat above the thread, with `ctx.persona` (API 3); "settings", a
-	 * Settings tab of its own before System, for a plugin's own settings (API 6). A section is drawn under the page's label only when its view
-	 * returns something, and has no address, alias or icon of its own; a Settings tab has no alias or icon either.
+	 * Settings tab of its own before System, for a plugin's own settings (API 6). "setup" gives each persona a Setup tab with its id (API 20). A section is drawn under the page's label only when its view
+	 * returns something, and has no address, alias or icon of its own; a Settings or Setup tab has no alias or icon either.
 	 */
-	readonly place?: "sidebar" | "apps" | "home" | "chat" | "settings";
+	readonly place?: "sidebar" | "apps" | "home" | "chat" | "settings" | "setup";
 	/** A short address of its own, `#/<alias>[/...]`, that opens the page with the rest of the path: for a page that was the core's (the Board's #/board). Never one of the page's own views. */
 	readonly alias?: string;
 	/** The sidebar's icon for it: one of the page's own icon names (board, page, ...; web/shell/icons.ts). Default page. */

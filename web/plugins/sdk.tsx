@@ -26,7 +26,7 @@ import { signal as makeSignal } from "../state/ui.ts";
 import type { PluginView } from "../../src/block.ts";
 import "../blocks/blocks.css";
 
-/** Where a page is drawn: its plugin and page, the chat's persona for a section (null elsewhere), the rest of its address, and its links. */
+/** Where a page is drawn: its plugin and page, the persona of a chat section or Setup tab (null elsewhere), the rest of its address, and its links. */
 export type PageInfo = {
 	readonly plugin: string;
 	readonly page: string;

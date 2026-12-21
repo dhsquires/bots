@@ -13,7 +13,11 @@ export function route(): Route & { path?: string[] } {
 	const p = location.hash.replace(/^#\/?/, "").split("/");
 	const pages = (S.pages || []) as { plugin: string; id: string; place?: string; alias?: string }[];
 	// A persona's Setup page has tabs; an unknown one is Overview.
-	if (p[0] === "p" && p[1] && p[2] === "setup") return { view: "setup", id: dec(p[1]), tab: ["schedule", "tools", "knowledge"].includes(p[3]) ? p[3] : "overview" };
+	if (p[0] === "p" && p[1] && p[2] === "setup") {
+		const id = dec(p[1]);
+		if (p[3] === "plugin" && p[4] && p[5]) return { view: "setup", id, tab: "plugin/" + p[4] + "/" + p[5], plugin: dec(p[4]), page: dec(p[5]) };
+		return { view: "setup", id, tab: ["schedule", "tools", "knowledge"].includes(p[3]) ? p[3] : "overview" };
+	}
 	if (p[0] === "p" && p[1]) return { view: "persona", id: dec(p[1]) };
 	if (p[0] === "runs" && p[1]) return { view: "run", id: dec(p[1]), date: /^\d{4}-\d{2}-\d{2}$/.test(p[2] || "") ? p[2] : "" };
 	if (p[0] === "search") return { view: "search", q: dec(p.slice(1).join("/")) };
