@@ -96,3 +96,23 @@ for (const route of ["#/settings/plugin/local-files/access", "#/p/ops/setup/plug
 		expect(s.posts()).toHaveLength(1);
 	});
 }
+
+for (const all of [false, true]) {
+	test("switching on grants names only " + (all ? "after confirming All bots" : "in one click for a bot"), async () => {
+		const s = await page();
+		await s.go(all ? "#/settings/plugin/local-files/access" : "#/p/ops/setup/plugin/local-files/files");
+		await settle(10);
+		const select = s.root.querySelector<HTMLSelectElement>('[aria-label="Access level for Photos"]')!;
+		expect(select.value).toBe("off");
+		expect(Array.from(select.options, o => o.textContent)).toEqual(["Off", "Names only", "Read only", "Read/write"]);
+		await s.click("Access to Photos");
+		if (all) {
+			expect(s.posts()).toHaveLength(0);
+			expect(s.text()).toContain("Every current and future bot");
+			const share = [...s.root.querySelectorAll("button")].find(b => b.textContent === "Share with all bots")!;
+			await act(async () => share.click());
+			await settle(6);
+		}
+		expect(s.posts().map(x => x.body)).toEqual([{ path: "/home/Photos", kind: "folder", mode: "names", persona: all ? null : "ops", previous: null, action: "set", confirmAll: all }]);
+	});
+}

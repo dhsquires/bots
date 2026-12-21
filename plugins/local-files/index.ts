@@ -36,7 +36,7 @@ export function route(house: HouseEnv & Store, req: PluginRequest): PluginReply 
 				changeMode(house, b.id, b.mode, b.confirmAll === true);
 			} else if (b.action === "revoke" && typeof b.id === "string") {
 				const rule = ownerFiles(house).grants.find((g) => g.id === b.id);
-				if (rule?.persona === null && rule.mode === "off" && b.confirmAll !== true)
+				if (rule?.persona === null && (rule.mode === "off" || rule.mode === "names") && b.confirmAll !== true)
 					return fail(400, "Confirm restoring inherited access for every current and future bot.");
 				if (!removeFiles(house, (g) => g.id === b.id)) return fail(404, "Grant no longer exists.");
 			} else return fail(400, "Choose an item and who can use it, or a grant to revoke.");
@@ -50,13 +50,13 @@ export function route(house: HouseEnv & Store, req: PluginRequest): PluginReply 
 
 const plugin: Plugin = {
 	name: "local-files",
-	api: 20,
+	api: 21,
 	description: "Share selected local files and folders with one bot or every bot.",
 	tools: (env) => fileTools(env, () => store(env.work)),
 	optIns: [{
 		name: "local_files", label: "Local files", line: "Uses files and folders shared in Local files",
-		guide: "local_files: use only keys from local_list.",
-		tools: ["local_list", "local_read", "local_write"],
+		guide: "local_files: use only keys from local_list. Ask for missing access with local_request_access.",
+		tools: ["local_list", "local_read", "local_write", "local_request_access"],
 		granted: (env, id) => granted(store(env.work), id),
 	}],
 	house(env) {

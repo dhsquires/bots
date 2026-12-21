@@ -360,3 +360,121 @@ test("a shared folder exclusion blocks nested access and creation until it is re
 	setAccess(store, null, dir, "folder", "off", parent.id);
 	assert.deepEqual(ownerFiles(store).grants, []);
 });
+
+const request = (path: string, mode = "read") => ({ path, mode, reason: "Check the report for the weekly summary" });
+
+test("names-only lists visible files but cannot read or write even through a broader key", async () => {
+	const { house, store, dir, own } = setup();
+	grantFile(store, null, dir, "folder", "readwrite");
+	grantFile(store, "desk", own, "file", "names");
+	const [root, narrow] = localPaths(store, "desk");
+	assert.match(localPaths(store, "desk", true)[1], /^\[names only\]/);
+	assert.ok(listGranted(store, "desk", root).includes("notes.txt"));
+	for (const key of [root + "notes.txt", root + "NOTES.txt", narrow]) {
+		assert.throws(() => openGranted(store, "desk", key), /Names only/);
+		assert.throws(() => writeGranted(store, "desk", key, "no"), /Names only/);
+	}
+	const [list, failed] = await callTools(house, "desk", [["local_list", {}], ["local_read", { path: narrow }]]);
+	assert.match(list.text, /names only/);
+	assert.ok(failed.isError && !failed.text.includes("desk only"));
+	writeGranted(store, "news", root + "notes.txt", "changed");
+	assert.equal(fs.readFileSync(own, "utf8"), "changed");
+});
+
+test("a bot requests a discovered file, approval gives just that bot read access and a separate card can add writes", async () => {
+	const { house, store, dir, own } = setup();
+	grantFile(store, null, dir, "folder", "names");
+	const [root] = localPaths(store, "desk");
+	const args = request(root + "notes.txt");
+	const [asked] = await callTools(house, "desk", [["local_request_access", args]]);
+	assert.match(asked.text, /needs .*approval/);
+	assert.ok(!asked.text.includes(dir));
+	assert.throws(() => openGranted(store, "desk", args.path), /Names only/);
+	assert.throws(() => writeGranted(store, "desk", root + "new", "no"), /Names only/);
+	const [card] = readPendingCards(house);
+	assert.ok(card.request?.includes(own) && card.request.includes(args.reason));
+	assert.equal(card.review?.confirm, "Grant read access");
+	const { rt } = await openRuntime(house);
+	try {
+		assert.equal((await rt.answerApproval(card.id, { decision: "once", hash: "wrong" }, true)).status, 409);
+		assert.equal((await rt.answerApproval(card.id, { decision: "once", hash: card.hash }, true)).status, 202);
+		await until(() => readCard(house, card.id)?.done === true, 8000, "read approval");
+	} finally { await rt.close(); }
+	const [, key] = localPaths(store, "desk");
+	const opened = openGranted(store, "desk", key);
+	try { assert.equal(fs.readFileSync(opened.fd, "utf8"), "desk only"); } finally { fs.closeSync(opened.fd); }
+	assert.throws(() => writeGranted(store, "desk", key, "no"), /read only/);
+	assert.throws(() => openGranted(store, "admin", root + "notes.txt"), /Names only/);
+	assert.deepEqual(localPaths(store, "news"), [root]);
+	assert.equal(ownerFiles(store).grants[1].mode, "read");
+	await callTools(house, "desk", [["local_request_access", request(key, "readwrite")]]);
+	const [upgrade] = readPendingCards(house);
+	assert.equal(upgrade.review?.confirm, "Grant read/write");
+	const again = await openRuntime(house);
+	try {
+		assert.equal((await again.rt.answerApproval(upgrade.id, { decision: "once", hash: upgrade.hash }, true)).status, 202);
+		await until(() => readCard(house, upgrade.id)?.done === true, 8000, "write upgrade");
+	} finally { await again.rt.close(); }
+	const [, writable] = localPaths(store, "desk");
+	assert.notEqual(writable, key);
+	writeGranted(store, "desk", writable, "approved");
+	assert.equal(fs.readFileSync(own, "utf8"), "approved");
+	assert.equal(ownerFiles(store).history[0].mode, "readwrite");
+});
+
+test("Admin can request a discovered folder but a refusal and a changed target never give access", async () => {
+	const { house, store, dir, own, shared } = setup();
+	grantFile(store, null, dir, "folder", "names");
+	const [key] = localPaths(store, "admin");
+	const [list, asked] = await callTools(house, "admin", [["local_list", { path: key }], ["local_request_access", request(key, "readwrite")]]);
+	assert.match(list.text, /notes.txt/);
+	assert.match(asked.text, /approval/);
+	const [card] = readPendingCards(house);
+	assert.match(card.request!, /subfolders/);
+	const { rt } = await openRuntime(house);
+	try { assert.equal((await rt.answerApproval(card.id, { decision: "reject" }, true)).status, 200); }
+	finally { await rt.close(); }
+	assert.deepEqual(ownerFiles(store).grants.map(g => g.mode), ["names"]);
+	await callTools(house, "desk", [["local_request_access", request(key + "notes.txt")]]);
+	const [pending] = readPendingCards(house);
+	fs.renameSync(shared, own);
+	const again = await openRuntime(house);
+	try { assert.equal((await again.rt.answerApproval(pending.id, { decision: "once", hash: pending.hash }, true)).status, 409); }
+	finally { await again.rt.close(); }
+	assert.equal(ownerFiles(store).grants.length, 1);
+});
+
+test("requests cannot reach unlisted paths, hidden names, links or disabled descendants", async () => {
+	const { house, store, dir, own } = setup();
+	grantFile(store, null, dir, "folder", "names");
+	const [key] = localPaths(store, "desk");
+	fs.symlinkSync(own, path.join(dir, "link"));
+	fs.writeFileSync(path.join(dir, ".hidden"), "private");
+	setAccess(store, null, own, "file", "off", ownerFiles(store).grants[0].id);
+	for (const path of [own, key + "link", key + ".hidden", key + "../notes.txt", key + "notes.txt", key]) {
+		const [r] = await callTools(house, "desk", [["local_request_access", request(path)]]);
+		assert.match(r.text, /Cannot request/);
+	}
+	assert.deepEqual(readPendingCards(house), []);
+});
+
+test("a folder card upgrades only that bot and honors its existing Off exception", async () => {
+	const { house, store, dir, own } = setup();
+	grantFile(store, null, dir, "folder", "names");
+	const [key] = localPaths(store, "desk");
+	setAccess(store, "desk", own, "file", "off", ownerFiles(store).grants[0].id);
+	await callTools(house, "desk", [["local_request_access", request(key, "readwrite")]]);
+	const [card] = readPendingCards(house);
+	const { rt } = await openRuntime(house);
+	try {
+		assert.equal((await rt.answerApproval(card.id, { decision: "once", hash: card.hash }, true)).status, 202);
+		await until(() => readCard(house, card.id)?.done === true, 8000, "folder approval");
+	} finally { await rt.close(); }
+	const [folder] = localPaths(store, "desk");
+	assert.notEqual(folder, key);
+	assert.deepEqual(listGranted(store, "desk", folder), ["shared.md"]);
+	assert.throws(() => openGranted(store, "desk", folder + "notes.txt"), /No access/);
+	writeGranted(store, "desk", folder + "report.txt", "done");
+	assert.ok(listGranted(store, "news", key).includes("report.txt"));
+	assert.throws(() => openGranted(store, "news", key + "report.txt"), /Names only/);
+});

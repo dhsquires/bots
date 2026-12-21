@@ -1,12 +1,13 @@
 // The owner changes grants. A model can only use a key from its own list.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { checkPath, expandHome, hasHidden, PERSONA, ulid, withPinnedPath, writeAtomic } from "../../src/plugin-util.ts";
 
 export type Store = { root: string; dataDir: string };
 type Kind = "file" | "folder";
-type Mode = "read" | "readwrite";
-const validMode = (m: unknown): m is Mode => m === "read" || m === "readwrite";
+type Mode = "names" | "read" | "readwrite";
+const validMode = (m: unknown): m is Mode => m === "names" || m === "read" || m === "readwrite";
 type Grant = { kind: Kind; mode: Mode | "off"; id: string; persona: string | null; bot?: string; path: string; identity: string };
 const visible = ({ id, path, persona, kind, mode }: Grant) => ({ id, path, persona, kind, mode });
 type Change = ReturnType<typeof visible> & { at: string; action: "grant" | "revoke" | "mode" };
@@ -83,6 +84,11 @@ function rootIdentity(house: Store, real: string, kind: Kind, mode: Mode) {
 			fs.accessSync(".", fs.constants.R_OK | fs.constants.X_OK | (mode === "readwrite" ? fs.constants.W_OK : 0));
 			return identify(fs.statSync(".", { bigint: true }));
 		}
+		if (mode === "names") {
+			const st = fs.lstatSync(name, { bigint: true });
+			if (!st.isFile()) throw new Error(unavailable);
+			return identify(st);
+		}
 		const opened = openFile(name, mode === "readwrite", false);
 		fs.closeSync(opened.fd);
 		return opened.identity;
@@ -118,8 +124,8 @@ export function changeMode(house: Store, id: string, mode: unknown, confirmAll =
 	if (!g || !validMode(mode)) throw new Error("Choose an existing grant and an access level.");
 	if (g.mode === mode) return;
 	if (g.mode === "off") throw new Error("Enable access from the file browser.");
-	if (mode === "readwrite") {
-		if (g.persona === null && !confirmAll) throw new Error("Confirm write access for every current and future bot.");
+	if (mode === "readwrite" || (g.mode === "names" && mode === "read")) {
+		if (g.persona === null && !confirmAll) throw new Error("Confirm access for every current and future bot.");
 		if (checkPath(house.root, g.path).real !== g.path || rootIdentity(house, g.path, g.kind, mode) !== g.identity) throw new Error(unavailable);
 	}
 	// Invalidate earlier keys, including those on approval cards, even if permission is later restored.
@@ -162,13 +168,14 @@ function effective(rules: Grant[], target: string) {
 
 // An off switch removes the direct grant. When that would expose inherited access, keep a
 // path exclusion instead. Check the displayed rule so a stale click cannot replace a newer one.
-export function setAccess(house: Store, persona: string | null, input: string, kind: unknown, mode: unknown, previous: unknown) {
+export function setAccess(house: Store, persona: string | null, input: string, kind: unknown, mode: unknown, previous: unknown, expected?: string) {
 	if ((kind !== "file" && kind !== "folder") || (mode !== "off" && !validMode(mode))) throw new Error("Choose a file or folder and an access level.");
 	const state = load(house);
 	const rules = scoped(house, state.grants, persona);
 	const active = effective(rules, input);
 	if ((active?.id ?? null) !== previous) throw new Error("Access changed. Check the current setting and try again.");
 	const direct = active?.persona === persona && active.path === input ? active : undefined;
+	if (expected && direct && direct.identity !== expected) throw new Error(unavailable);
 	if (direct && mode !== "off" && direct.mode !== "off") return changeMode(house, direct.id, mode, persona === null);
 	if (direct) state.grants = state.grants.filter((g) => g !== direct);
 	if (mode === "off") {
@@ -178,7 +185,7 @@ export function setAccess(house: Store, persona: string | null, input: string, k
 	}
 	if (state.grants.length >= 100) throw new Error("Remove a rule before adding more than 100.");
 	const next = checkedGrant(house, persona, input, kind, mode === "off" ? "read" : mode);
-	if (next.path !== input || state.grants.some((g) => g.persona === persona && g.path === input))
+	if ((expected && next.identity !== expected) || next.path !== input || state.grants.some((g) => g.persona === persona && g.path === input))
 		throw new Error("The item changed. Check your saved rules.");
 	next.mode = mode;
 	state.grants.push(next);
@@ -196,7 +203,7 @@ export function ownerAccess(house: Store, persona: string | null) {
 function allowed(house: Store, persona: string | undefined) {
 	if (!persona) return [];
 	const rules = scoped(house, load(house).grants, persona);
-	return rules.filter((g) => g.mode === "off" || (effective(rules, g.path) === g && !restricted(rules, g, g.path, false)));
+	return rules.filter((g) => g.mode === "off" || (effective(rules, g.path) === g && !restricted(rules, g, g.path, "names")));
 }
 
 export function granted(house: Store, id: string) {
@@ -208,13 +215,17 @@ export const childName = (s: string) => !!s && !s.startsWith(".") && clean(s);
 
 export function localPaths(house: Store, persona: string | undefined, label = false) {
 	const grants = allowed(house, persona);
-	return grants.filter((g) => g.mode !== "off").map((g) => (label && g.mode === "readwrite" && !restricted(grants, g, g.path, true) ? "[read/write] " : "") + shown(g) + (g.kind === "folder" ? "/" : ""));
+	return grants.filter((g) => g.mode !== "off").map((g) => {
+		const mode = restricted(grants, g, g.path, "read") ? "[names only] " : restricted(grants, g, g.path, "readwrite") ? "" : "[read/write] ";
+		return (label ? mode : "") + shown(g) + (g.kind === "folder" ? "/" : "");
+	});
 }
 
-function restricted(grants: Grant[], g: Grant, target: string, write: boolean) {
+const level = { off: 0, names: 1, read: 2, readwrite: 3 };
+function restricted(grants: Grant[], g: Grant, target: string, need: Mode) {
 	const key = fold(target);
 	return grants.some((other) => {
-		if (other.mode !== "off" && !(write && other.mode === "read")) return false;
+		if (level[other.mode] >= level[need]) return false;
 		if (g.persona !== null && other.persona === null) return false;
 		const root = fold(other.path);
 		if (key !== root && !key.startsWith(root + "/")) return false;
@@ -222,7 +233,7 @@ function restricted(grants: Grant[], g: Grant, target: string, write: boolean) {
 	});
 }
 
-function access<T>(house: Store, persona: string | undefined, key: string, folder: boolean, write: boolean, use: (name: string, expected?: string, hidden?: (child: string) => boolean) => T, mkdir = false): T {
+function resolveKey(house: Store, persona: string | undefined, key: string, folder: boolean) {
 	const grants = allowed(house, persona);
 	const g = grants.find((x) => key === shown(x) || (x.kind === "folder" && key.startsWith(shown(x) + "/")));
 	if (!g || g.mode === "off") throw new Error("No access to this file. Use local_list to see your grants.");
@@ -232,9 +243,15 @@ function access<T>(house: Store, persona: string | undefined, key: string, folde
 	if (!parts.every(childName) || (g.kind === "file" && folder) || (g.kind === "folder" && !folder && !parts.length))
 		throw new Error("Invalid local path. Use a listed folder and visible names below it.");
 	const target = path.join(g.path, ...parts);
-	if (restricted(grants, g, target, false)) throw new Error("No access to this path.");
-	const hidden = (child: string) => restricted(grants, g, path.join(target, child), false);
-	if (write && (g.mode !== "readwrite" || restricted(grants, g, target, true))) throw new Error("This local path is read only.");
+	if (restricted(grants, g, target, "names")) throw new Error("No access to this path.");
+	return { grants, g, target, parts };
+}
+
+function access<T>(house: Store, persona: string | undefined, key: string, folder: boolean, write: boolean, use: (name: string, expected?: string, hidden?: (child: string) => boolean) => T, mkdir = false): T {
+	const { grants, g, target, parts } = resolveKey(house, persona, key, folder);
+	if (!folder && restricted(grants, g, target, "read")) throw new Error("Names only. Request access before reading or writing.");
+	const hidden = (child: string) => restricted(grants, g, path.join(target, child), "names");
+	if (write && (g.mode !== "readwrite" || restricted(grants, g, target, "readwrite"))) throw new Error("This local path is read only.");
 	try {
 		if (checkPath(house.root, g.path).real !== g.path) throw new Error(unavailable);
 		return withPinnedPath(house.root, g.path, { folder: g.kind === "folder" }, (name) => {
@@ -244,6 +261,38 @@ function access<T>(house: Store, persona: string | undefined, key: string, folde
 			return withPinnedPath(house.root, parts.join(path.sep), { folder, mkdir }, (child) => use(child, undefined, hidden));
 		});
 	} catch { throw new Error(unavailable); } // Never send a host path to the model.
+}
+
+// Requests name an existing, discoverable item. Inspect metadata only. Never accept a
+// model-supplied host path or identity, and never echo the host path in the tool result.
+export function reviewAccess(house: Store, persona: string, args: Record<string, unknown>) {
+	const { path: key, mode, reason } = args;
+	if (typeof key !== "string" || (mode !== "read" && mode !== "readwrite") ||
+		typeof reason !== "string" || !clean(reason) || !reason.trim() || reason.length > 500) return undefined;
+	const folder = key.endsWith("/");
+	const { g, target } = resolveKey(house, persona, key, folder);
+	const rules = scoped(house, load(house).grants, persona);
+	const current = effective(rules, target);
+	if (!current || current.mode === "off" || level[current.mode] >= level[mode]) return undefined;
+	// A personal folder grant takes priority over every shared rule below it. Do not let
+	// a request override a narrower shared restriction, especially an invisible subtree.
+	if (folder && rules.some((r) => r.persona === null && fold(r.path).startsWith(fold(target) + "/") && level[r.mode] < level[mode])) return undefined;
+	if (checkPath(house.root, g.path).real !== g.path || rootIdentity(house, g.path, g.kind, "names") !== g.identity) return undefined;
+	const kind: Kind = folder ? "folder" : "file";
+	const item = checkedGrant(house, persona, target, kind, "names");
+	if (item.path !== target || (current.path === target && current.identity !== item.identity)) return undefined;
+	const version = createHash("sha256").update(JSON.stringify([item.bot, g.id, current.id, item.identity, item.path, kind, mode])).digest("hex");
+	const writes = mode === "readwrite";
+	const summary = "Allow this bot to " + (writes ? "read and write" : "read") + " the " + kind + " " + JSON.stringify(target) + "? " +
+		(folder ? "This includes visible subfolders and future files. " : "") + (writes ? "It can create or overwrite text. " : "") +
+		"Access lasts until revoked and includes scheduled runs. The bot’s reason is " + JSON.stringify(reason.trim()) + ".";
+	return { version, summary, confirm: writes ? "Grant read/write" : "Grant read access", target, kind, mode, previous: current.id, identity: item.identity };
+}
+
+export function approveAccess(house: Store, persona: string, args: Record<string, unknown>, version: string) {
+	const request = reviewAccess(house, persona, args);
+	if (!request || request.version !== version) throw new Error(unavailable);
+	setAccess(house, persona, request.target, request.kind, request.mode, request.previous, request.identity);
 }
 
 export function openGranted(house: Store, persona: string | undefined, key: string) {

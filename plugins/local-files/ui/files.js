@@ -4,7 +4,7 @@ import { confirm, Fragment, h, Icon, useApi, useCall, useEffect, useLayoutEffect
 export const sdk = 1;
 const nameOf = path => path.split("/").pop() || "Computer";
 const parentOf = path => path.slice(0, path.lastIndexOf("/")) || "/";
-const modeLabel = { off: "Off", read: "Read only", readwrite: "Read/write" };
+const modeLabel = { off: "Off", names: "Names only", read: "Read only", readwrite: "Read/write" };
 const button = (text, onClick, props = {}) => h("button", { type: "button", className: "link", onClick, ...props }, text);
 
 function symbol(folder) {
@@ -46,10 +46,10 @@ function Entry({ item, tree }) {
         : h("div", { className: "lf-name lf-file" }, symbol(false), title),
       open && button(h(Icon, { name: "search", size: 16 }), () => setFiltering(!filtering),
         { className: "lf-find", title: "Filter " + name, "aria-label": "Filter " + name, "aria-pressed": filtering }),
-      !locked && on && h("select", { value: mode, "aria-label": "Access level for " + name, "aria-disabled": busy,
-        onChange: e => change(e.target.value) }, h("option", { value: "read" }, "Read only"), h("option", { value: "readwrite" }, "Read/write")),
+      !locked && h("select", { value: mode, "aria-label": "Access level for " + name, "aria-disabled": busy,
+        onChange: e => change(e.target.value) }, h("option", { value: "off" }, "Off"), h("option", { value: "names" }, "Names only"), h("option", { value: "read" }, "Read only"), h("option", { value: "readwrite" }, "Read/write")),
       !locked && h("input", { className: "lf-switch", ref: control, type: "checkbox", role: "switch", checked: on, "aria-disabled": busy,
-        "aria-label": "Access to " + name, onChange: () => change(on ? "off" : "read") })),
+        "aria-label": "Access to " + name, onChange: () => change(on ? "off" : "names") })),
     open && h(Directory, { path, tree, filtering }));
 }
 
@@ -163,9 +163,11 @@ export default function LocalFiles() {
     if (mode === "off" || (!writes && !all)) return run();
     const target = all ? "Every current and future bot, including Admin," : who(persona);
     const permission = writes ? " can create or overwrite text" : " can read text";
+    const discovery = mode === "names";
     confirm({
       id: "local-grant", title: writes ? "Allow writes?" : "Share with all bots?",
-      body: target + permission + (kind === "folder" ? " in this folder and its subfolders" : " in this file") + " (" + path + ")." +
+      body: discovery ? target + " can see " + (kind === "folder" ? "names in this folder and its subfolders" : "this file’s name") +
+        " and request access (" + path + "). This does not grant access to file contents." : target + permission + (kind === "folder" ? " in this folder and its subfolders" : " in this file") + " (" + path + ")." +
         (writes ? " A fresh run you start alone can write immediately until it reads outside text." : ""),
       confirm: writes ? "Allow writes" : "Share with all bots", cancel: "Cancel", danger: writes, run,
     });
@@ -188,7 +190,7 @@ export default function LocalFiles() {
         saved.current.open = true;
         saved.current.scrollIntoView({ block: "nearest" });
       })),
-    local ? h("p", { className: "muted" }, "Expand folders by name. Switch on access to start in read-only mode. ",
+    local ? h("p", { className: "muted" }, "Switch on for names only. Bots can request access through Approvals. Choose Read only or Read/write to share contents. ",
       persona ? "This bot’s rules override All bots." : "All bots includes Admin and future bots. Personal rules still apply.")
       : h("p", { className: "muted" }, "View only. Browse and change access on an owner device."),
     error && h("p", { className: "error-line", role: "alert" }, error),
@@ -205,6 +207,6 @@ export default function LocalFiles() {
       h("ol", null, ...events.map((g, i) => h("li", { key: i },
         new Date(g.at).toLocaleString(), " · ", g.action === "revoke" ? "Removed" : "Set", " · ", label(g), h("code", null, g.path))))),
     h("details", null, h("summary", null, "How access works"),
-      h("p", null, "Choose Read/write to let bots create or overwrite text. Bots can read during scheduled runs. Helpers get no access. After listing or reading, writes wait for approval. Switching off access cannot recall earlier copies."),
+      h("p", null, "Names only reveals file and folder names. Approvals grant the requesting bot access until you revoke it. Read/write lets bots create or overwrite text. Bots can read during scheduled runs. Helpers get no access. After listing or reading, writes wait for approval. Switching off access cannot recall earlier copies."),
       h("p", null, "Remove a saved rule to use the parent folder or All bots setting again. Some editors replace files when saving. If access stops, remove the old rule and share the saved file again.")));
 }
