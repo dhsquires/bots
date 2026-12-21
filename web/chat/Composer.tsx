@@ -1,13 +1,19 @@
 // The composer: text, files picked, dropped or pasted, and the send. The draft and the files live
 // by key in the page's own state (draft, picked: web/state/ui.ts), so a reload check and the other pages see them, and survive the page being drawn again.
 import { useEffect, useLayoutEffect, useReducer, useRef } from "react";
+import type { MessageMode } from "../../src/message-modes.ts";
+import { usePersonas } from "../data/queries.ts";
 import { draft, extOf, picked, sending, upload } from "../lib/index.ts";
 import { Icon } from "../shell/Icon.tsx";
 
 const ACCEPT = ".png,.jpg,.jpeg,.gif,.webp,.heic,.pdf,.txt,.md,.csv,.json,.mp4,.mov";
 const MAX_FILE = 20 * 1024 * 1024;
 
-export function Composer({ id, placeholder, onSend, big, picker }: { id: string; placeholder: string; onSend(text: string, paths: string[]): Promise<void>; big?: boolean; picker?: React.ReactNode }) {
+export function Composer({ id, to = id, placeholder, onSend, big, picker }: { id: string; to?: string; placeholder: string; onSend(text: string, paths: string[], mode?: MessageMode): Promise<void>; big?: boolean; picker?: React.ReactNode }) {
+	const { personas, messageModes } = usePersonas();
+	const running = personas.some((p) => p.id === to && p.running);
+	const mode = messageModes && Object.hasOwn(messageModes.overrides, to) ? messageModes.overrides[to] : messageModes?.default ?? "steer";
+	const opposite = mode === "steer" ? "queue" : "steer";
 	const [, bump] = useReducer((n: number) => n + 1, 0);
 	const ta = useRef<HTMLTextAreaElement>(null);
 	const input = useRef<HTMLInputElement>(null);
@@ -35,7 +41,7 @@ export function Composer({ id, placeholder, onSend, big, picker }: { id: string;
 		}
 		bump();
 	};
-	const go = async () => {
+	const go = async (choice?: MessageMode) => {
 		const value = (ta.current?.value ?? "").trim();
 		if ((!value && !files.length) || sending.has(id)) return;
 		sending.add(id);
@@ -43,7 +49,7 @@ export function Composer({ id, placeholder, onSend, big, picker }: { id: string;
 		try {
 			const paths: string[] = [];
 			for (const f of files) paths.push(await upload(f.file));
-			await onSend(value || "Sent " + files.map((f) => f.file.name).join(", ") + ".", paths);
+			await onSend(value || "Sent " + files.map((f) => f.file.name).join(", ") + ".", paths, choice);
 			for (const f of files) if (f.thumb) URL.revokeObjectURL(f.thumb);
 			files.length = 0;
 			draft[id] = "";
@@ -80,10 +86,22 @@ export function Composer({ id, placeholder, onSend, big, picker }: { id: string;
 			defaultValue={text}
 			disabled={busy}
 			onChange={(e) => { draft[id] = e.target.value; bump(); }}
-			onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void go(); } }}
+			onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void go(e.metaKey ? opposite : running ? mode : undefined); } }}
 			onPaste={(e) => { const list = [...(e.clipboardData?.files ?? [])]; if (list.length) { e.preventDefault(); add(list); } }}
 		/>
 	);
+	const action = (choice: MessageMode) => {
+		const primary = choice === mode;
+		const label = choice === "queue" ? "Queue" : "Steer";
+		return (
+			<button type="button" className={primary ? "btn primary" : "btn soft"} disabled={busy || empty}
+				aria-label={label} aria-keyshortcuts={primary ? "Enter" : "Meta+Enter"} title={choice === "queue" ? "Wait for the next run" : "Add to the current run"}
+				onClick={() => void go(choice)}>
+				{label}<kbd>{primary ? "Enter" : "⌘+Enter"}</kbd>
+			</button>
+		);
+	};
+	const actions = <div className="follow-ups">{action(opposite)}{action(mode)}</div>;
 	const send = <button className="send" type="button" title="Send" aria-label="Send" disabled={busy || empty} onClick={() => void go()}><Icon name="up" size={18} /></button>;
 	const file = <input ref={input} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ""; }} />;
 	const drop = {
@@ -92,6 +110,6 @@ export function Composer({ id, placeholder, onSend, big, picker }: { id: string;
 		onDrop: (e: React.DragEvent<HTMLDivElement>) => { e.preventDefault(); e.currentTarget.classList.remove("drop"); add([...e.dataTransfer.files]); },
 	};
 	// The big one (Home): the chips over the field, and a row under it with the attach, the picker and the send.
-	if (big) return <div className="composer big" {...drop}>{chips}{field}<div className="row"><div className="left">{attach}{picker}</div>{send}</div>{file}</div>;
-	return <div>{chips}<div className="composer" {...drop}>{attach}{field}{send}{file}</div></div>;
+	if (big) return <div className="composer big" {...drop}>{chips}{field}<div className="row"><div className="left">{attach}{picker}</div>{running ? actions : send}</div>{file}</div>;
+	return <div>{chips}<div className="composer" {...drop}>{attach}{field}{running ? actions : send}{file}</div></div>;
 }

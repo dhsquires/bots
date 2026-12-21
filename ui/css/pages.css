@@ -252,6 +252,20 @@ a.item:hover .head .name { text-decoration: underline; text-underline-offset: 3p
   display: grid; place-items: center; flex: none;
 }
 .composer .send:disabled { opacity: .25; }
+.composer .follow-ups { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
+.composer .follow-ups .btn { min-height: 36px; padding: 7px 13px; }
+.composer .follow-ups kbd { font: 12px var(--sans); opacity: .85; }
+.composer .follow-ups .btn.soft { background: var(--bg); color: var(--fg); }
+.composer .follow-ups .btn.soft:hover:not(:disabled) { color: var(--brand); }
+.composer-dock, .home .hero { container-type: inline-size; }
+@container (max-width: 510px) {
+  .composer:has(.follow-ups), .composer.big .row { flex-wrap: wrap; gap: 6px; }
+  .composer .follow-ups { flex-basis: 100%; }
+  .composer .follow-ups .btn { font-size: 13px; padding-inline: 10px; }
+}
+@container (max-width: 300px) {
+  .composer .follow-ups kbd { display: none; }
+}
 .composer.big { flex-wrap: wrap; padding: 12px 10px 10px 20px; border-radius: 26px; }
 .composer.big textarea { flex-basis: 100%; min-height: 56px; padding: 4px 0 6px; font-size: 17px; }
 .composer.big .row { display: flex; align-items: center; justify-content: space-between; width: 100%; }

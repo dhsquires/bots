@@ -5,6 +5,7 @@ import fs from "node:fs";
 import type http from "node:http";
 import path from "node:path";
 import { keepsNotes, setKeeps } from "./notes.ts";
+import { messageModes } from "./message-modes.ts";
 import { PERSONA } from "./house.ts";
 import { nextFire } from "./own-schedule.ts";
 import { ADMIN, parseCron, type Persona } from "./persona.ts";
@@ -93,7 +94,7 @@ async function personasJson(rt: PersonasHost, pages: PageView[]) {
 	const o = rt.house.owner;
 	// `pages`: the plugins' pages the sidebar shows now (src/plugin-web.ts).
 	// `house_paused`: since when the owner paused every persona (Pause all on Home), or null.
-	return { personas: list, errors: Object.fromEntries(rt.personas.errors), owner: { id: o.id, name: o.named ? o.name : null }, pages, house_paused: rt.housePaused(), spend: { today: spend.today, month: spend.month } };
+	return { personas: list, message_modes: messageModes(rt.house), errors: Object.fromEntries(rt.personas.errors), owner: { id: o.id, name: o.named ? o.name : null }, pages, house_paused: rt.housePaused(), spend: { today: spend.today, month: spend.month } };
 }
 
 /** What makes up a persona beyond /api/personas, for its read-only setup page. Text a persona or its files hold shows hidden characters. */

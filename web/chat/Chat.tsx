@@ -224,9 +224,9 @@ function Dock({ id }: { id: string }) {
 					<button className="iconbtn" style={{ width: 28, height: 28 }} aria-label="Start a new thread instead" title="New thread instead" onClick={() => { chatState.setReply(null); render(); }}><Icon name="x" size={16} /></button>
 				</div>
 			) : null}
-			<Composer id={id} placeholder={"Message " + who(id)} onSend={async (text, files) => {
+			<Composer id={id} placeholder={"Message " + who(id)} onSend={async (text, files, mode) => {
 				const r = chatState.reply;
-				await sendTo(id, text, r && r.persona === id ? r.thread : null, files);
+				await sendTo(id, text, r && r.persona === id ? r.thread : null, files, mode);
 				chatState.setReply(null);
 				render();
 				toBottom();
@@ -329,7 +329,7 @@ function Mine({ m }: { m: Message }) {
 			{m.kind === "feedback" || m.kind === "goal" ? <div className="label">{m.kind}</div> : null}
 			<div className="bubble">{m.kind === "feedback" ? <FeedbackBody body={m.body} /> : <Markdown text={m.body} />}</div>
 			<Files m={m} />
-			<div className="when"><Time at={m.created} /></div>
+			<div className="when">{m.steered !== undefined ? <span role="status">{m.steered ? "Steered" : "Queued"} · </span> : null}<Time at={m.created} /></div>
 		</div>
 	);
 }

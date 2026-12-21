@@ -1,4 +1,5 @@
 // Sending a message, and passing one on that the hop limit turned around.
+import type { MessageMode } from "../../src/message-modes.ts";
 import { S } from "../data/cache.ts";
 import { soon } from "../data/server.ts";
 import { rerender as render } from "./late.ts";
@@ -8,8 +9,8 @@ import { route } from "./router.ts";
 import type { Message } from "./types.ts";
 
 /** Sends it and puts it at the top of the messages at once; the refresh brings the server's own list. */
-export async function sendTo(to: string, text: string, thread: string | null, attachments?: string[]) {
-	const out = await api("/api/messages", { method: "POST", body: JSON.stringify({ to, text, thread: thread || undefined, attachments: attachments && attachments.length ? attachments : undefined }) });
+export async function sendTo(to: string, text: string, thread: string | null, attachments?: string[], mode?: MessageMode) {
+	const out = await api("/api/messages", { method: "POST", body: JSON.stringify({ to, text, mode, thread: thread || undefined, attachments: attachments && attachments.length ? attachments : undefined }) });
 	if (out.warning) alert(out.warning);
 	S.messages = [out, ...S.messages];
 	soon("messages", "status", "personas");
